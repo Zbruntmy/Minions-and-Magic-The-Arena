@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.9</title>
+<title>M&amp;M Arena — Playtest v0.10</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -81,7 +81,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.9
+   M&M ARENA — Playtest v0.10
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -132,6 +132,59 @@ const CONFIG = {
     damage: 18, bonusPerStack: 9, radius: 85, cooldown: 3.2,
     speed: 420, maxRange: 450,
     spreadRadius: 150, spreadTargets: 2,
+  },
+
+  whip: {                 // FLAME WHIP (alt primary, unlocked by clearing wave 50). Hold LEFT CLICK.
+    damage: 13, cooldown: 0.42,   // one crack every 0.42s
+    range: 165,                   // reach in pixels
+    arc: 1.9,                     // width of the crack in radians (1.9 = about 109 degrees)
+    burnStacks: 1,
+    tipShare: 0.34,               // Searing Lash: the outer 34% of the reach counts as the tip
+  },
+
+  breath: {               // DRAGON'S BREATH (alt power, unlocked by clearing wave 50). RIGHT CLICK or E.
+    cooldown: 6, duration: 1.8,   // breathe fire for 1.8s, steering with your aim
+    range: 230, arc: 0.45,        // cone length, and half-width in radians (0.45 = about 52 degrees wide)
+    dps: 42,                      // damage per second to everything in the cone
+    stackEvery: 0.3,              // each enemy in the cone gains 1 Burn this often
+    moveMult: 0.6,                // you move at 60% speed while breathing
+    roarRadius: 120, roarDamage: 60, roarStacks: 3,   // Dragon's Roar mutation: blast at the end
+  },
+
+  trap: {                 // FLAME TRAP (alt power, unlocked by clearing wave 50). RIGHT CLICK or E.
+    cooldown: 2.8, maxTraps: 3,   // oldest trap vanishes if you place one past the limit
+    throwRange: 420, armTime: 0.6,
+    trigger: 45,                  // an enemy this close sets it off
+    radius: 110, damage: 45, burnStacks: 3,
+    chainRadius: 200, chainBonus: 0.5,   // Chain Reaction upgrade
+    tarLife: 3, tarRadius: 70, tarDps: 20, // Tar Pit mutation
+  },
+
+  ultimates: {            // R or F. Unlocked and levelled at the Mancer Altar with Gilded + Ashen Hearts.
+    cooldown: 90,           // seconds to recharge after use
+    startCharge: 0.5,       // runs start half charged
+    killCut: 0.5, bossKillCut: 5,   // each kill takes this many seconds off the recharge
+    scalePerWave: 0.04,     // ultimate damage grows 4% per wave so it keeps up with enemy HP
+    costs: [ { hearts: 1, gilded: 20 }, { hearts: 2, gilded: 40 }, { hearts: 3, gilded: 60 } ],   // unlock, level 2, level 3
+    heartsPerKill: 1,       // Ashen Hearts dropped by the wave-50 boss
+    kindleCost: 35, kindleCharge: 30,   // merchant ware: pay clout to charge your ultimate by 30s
+    overdrive: {
+      duration: [6, 8, 10],          // per level
+      weapons: [2, 3, 3],            // how many primary spells fire at once
+      offBase: 1.0, offPerCard: 0.10,   // borrowed weapons deal +10% per Barrage card you've taken
+      offL3Bonus: 0.5,               // level 3: borrowed weapons get another +50%
+      auraRadius: [170, 170, 230], auraDps: [20, 20, 30], auraBurnEvery: 0.5,
+    },
+    fiend: {
+      duration: [8, 11, 14],
+      hpMult: [2, 3, 3],             // fiend HP = your max HP x this
+      radius: 24, speed: 110,
+      meleeDmg: [20, 26, 32], meleeEvery: 0.8, meleeRange: 85,
+      shotDmg: [0, 12, 16], shotEvery: 0.55, shotRange: 380,   // level 2+: hurls firebolts
+      blastRadius: [150, 170, 210], blastDmg: [80, 120, 200], blastStacks: 3,
+      tauntBossesFrom: 3,            // from this level bosses chase it too
+      saveHp: 0.2,                   // if you'd die while it's up, it dies instead and you keep 20% HP
+    },
   },
 
   flameStep: {            // SPACE
@@ -307,11 +360,23 @@ const UPGRADES = [
   { id: 'longlens', tier: 'common', tag: 'barrage', spell: 'ray', name: 'Long Lens',     desc: '+15% beam range.', max: 3, apply: (m) => { m.rayRange *= 1.15; } },
   { id: 'focuslens',tier: 'common', tag: 'barrage', spell: 'ray', name: 'Focus Lens',    desc: '+10% beam damage.', max: 4, apply: (m) => { m.rayDps *= 1.1; } },
   { id: 'searpoint',tier: 'epic',   tag: 'barrage', spell: 'ray', name: 'Searing Point', desc: 'The end of your beam leaves a small burning pool.', max: 1, apply: (m) => { m.rayPool = true; } },
+  { id: 'longlash', tier: 'common', tag: 'barrage', spell: 'whip', name: 'Long Lash',  desc: '+15% whip reach.', max: 3, apply: (m) => { m.whipRange *= 1.15; } },
+  { id: 'widecrack',tier: 'common', tag: 'barrage', spell: 'whip', name: 'Wide Crack', desc: '+20% whip arc.', max: 2, apply: (m) => { m.whipArc *= 1.2; } },
+  { id: 'snap',     tier: 'common', tag: 'barrage', spell: 'whip', name: 'Snap',       desc: '+10% whip crack speed.', max: 4, apply: (m) => { m.whipCd /= 1.1; } },
+  { id: 'backlash', tier: 'epic',   tag: 'barrage', spell: 'whip', name: 'Backlash',   desc: 'Every crack also lashes behind you for 50% damage.', max: 1, apply: (m) => { m.backlash = true; } },
   // --- Detonation (alt spell) ---
   { id: 'quickfuse',tier: 'common', tag: 'detonation', name: 'Quick Fuse',    desc: '-10% alt spell cooldown.', max: 3, apply: (m) => { m.altCd *= 0.9; } },
   { id: 'boom',     tier: 'common', tag: 'detonation', spell: 'combust', name: 'Bigger Boom',   desc: '+20% Combust radius.', max: 3, apply: (m) => { m.combustRadius *= 1.2; } },
   { id: 'wild',     tier: 'rare',   tag: 'detonation', spell: 'combust', name: 'Wildfire',      desc: 'Combust kills spread Burn to +1 more enemy.', max: 3, apply: (m) => { m.spreadBonus += 1; } },
   { id: 'crater',   tier: 'epic',   tag: 'detonation', spell: 'combust', name: 'Molten Crater', desc: 'Combust leaves a burning crater. Retake: lasts longer.', max: 2, apply: (m) => { m.crater += 1; } },
+  { id: 'lungs',    tier: 'common', tag: 'detonation', spell: 'breath', name: 'Wyrm Lungs',     desc: '+25% Breath duration.', max: 2, apply: (m) => { m.breathDur *= 1.25; } },
+  { id: 'maw',      tier: 'common', tag: 'detonation', spell: 'breath', name: 'Wide Maw',       desc: '+20% Breath cone width and length.', max: 2, apply: (m) => { m.breathArc *= 1.2; m.breathRange *= 1.1; } },
+  { id: 'scald',    tier: 'rare',   tag: 'detonation', spell: 'breath', name: 'Scalding Breath',desc: '+20% Breath damage.', max: 3, apply: (m) => { m.breathDps *= 1.2; } },
+  { id: 'smoke',    tier: 'epic',   tag: 'detonation', spell: 'breath', name: 'Smoldering Air', desc: 'Breath applies Burn twice as fast.', max: 1, apply: (m) => { m.breathFast = true; } },
+  { id: 'trapper',  tier: 'common', tag: 'detonation', spell: 'trap', name: 'Trapper',         desc: '+1 trap on the field at once.', max: 2, apply: (m) => { m.trapMax += 1; } },
+  { id: 'widesnare',tier: 'common', tag: 'detonation', spell: 'trap', name: 'Wide Snare',      desc: '+20% trap blast radius.', max: 3, apply: (m) => { m.trapRadius *= 1.2; } },
+  { id: 'packed',   tier: 'rare',   tag: 'detonation', spell: 'trap', name: 'Packed Cinders',  desc: 'Trap blasts apply +2 Burn.', max: 2, apply: (m) => { m.trapStacks += 2; } },
+  { id: 'chainrx',  tier: 'epic',   tag: 'detonation', spell: 'trap', name: 'Chain Reaction',  desc: 'A trap blast sets off other traps within range, and those deal +50% damage.', max: 1, apply: (m) => { m.trapChain = true; } },
   // --- Blink (movement) ---
   { id: 'swift',    tier: 'common', tag: 'blink', name: 'Swift Feet',    desc: '+8% move speed.', max: 4, apply: (m) => { m.speed *= 1.08; } },
   { id: 'stride',   tier: 'common', tag: 'blink', name: 'Long Stride',   desc: '+20% Flame Step distance.', max: 2, apply: (m) => { m.stepDist *= 1.2; } },
@@ -385,7 +450,24 @@ const MUTATIONS = [
   { id: 'cluster',   spell: 'combust', name: 'Cluster Charge',  desc: 'Combust splits into 3 smaller orbs in a spread.', apply: (m) => { m.cluster = true; } },
   { id: 'chainex',   spell: 'combust', name: 'Chain Explosion', desc: 'Every enemy caught in the blast launches a fireball at a nearby foe (up to 8 per blast).', apply: (m) => { m.chainEx = true; } },
   { id: 'wardbreak', spell: 'combust', name: 'Ward Breaker',    desc: 'Combust shatters shields outright and stops them regrowing for 3s.', apply: (m) => { m.wardBreak = true; } },
+  { id: 'scourge',   spell: 'whip', name: 'Scourge',      desc: 'Every 3rd crack is a full spin around you for +50% damage.', apply: (m) => { m.scourge = true; } },
+  { id: 'searlash',  spell: 'whip', name: 'Searing Lash', desc: 'The tip of the whip deals double damage and +2 Burn. Keep them at arm\'s length.', apply: (m) => { m.searLash = true; } },
+  { id: 'roar',      spell: 'breath', name: "Dragon's Roar", desc: 'When the Breath ends, a fire blast erupts at the end of the cone.', apply: (m) => { m.roar = true; } },
+  { id: 'wyrmfire',  spell: 'breath', boss: true, name: 'Wyrmfire', desc: 'The Breath grows as you breathe: up to +60% length and +40% damage by the end.', apply: (m) => { m.wyrmfire = true; } },
+  { id: 'cluster3',  spell: 'trap', name: 'Cluster Mines', desc: 'Each throw scatters 2 extra mini traps around the first (60% power).', apply: (m) => { m.trapCluster = true; } },
+  { id: 'tarpit',    spell: 'trap', name: 'Tar Pit',       desc: 'Trap blasts leave a burning pool behind.', apply: (m) => { m.tarPit = true; } },
 ];
+const SPELL_NAMES = { firebolt: 'Firebolt', ray: 'Scorching Ray', whip: 'Flame Whip', combust: 'Combust', breath: "Dragon's Breath", trap: 'Flame Trap' };
+
+/* ULTIMATES: one equipped at a time, R or F to cast. Levels come from the Mancer Altar. Numbers live in CONFIG.ultimates. */
+const ULTIMATES = [
+  { id: 'overdrive', name: 'Overdrive',
+    desc: (L) => { const U = CONFIG.ultimates.overdrive, i = L - 1; return `For ${U.duration[i]}s your attack fires ${U.weapons[i] >= 3 ? 'all three primary spells' : 'your primary plus a second primary spell'} at once, and a burning aura scorches everything within ${U.auraRadius[i]}. Borrowed spells get +${Math.round(U.offPerCard * 100)}% damage per Barrage card${L >= 3 ? ', plus another +' + Math.round(U.offL3Bonus * 100) + '%' : ''}.`; } },
+  { id: 'fiend', name: 'Fire Fiend',
+    desc: (L) => { const U = CONFIG.ultimates.fiend, i = L - 1; return `Summon a Fire Fiend at your cursor for ${U.duration[i]}s. Every enemy${L >= U.tauntBossesFrom ? ', bosses too,' : ''} goes after it instead of you. It claws nearby foes${U.shotDmg[i] ? ' and hurls firebolts' : ''}, then explodes. If you would die while it's up, it dies instead.`; } },
+];
+const ULT_LEVEL_NOTES = { overdrive: ['Primary + 1 more spell, 6s', 'All 3 primary spells, 8s', '10s, wider aura, borrowed spells +50%'],
+                          fiend: ['8s, claws', '11s, hurls firebolts', '14s, taunts bosses, huge blast'] };
 
 /* Shop wares. cost = starting price. */
 const SHOP = [
@@ -393,6 +475,7 @@ const SHOP = [
   { id: 'heart', name: 'Heartstone',      desc: '+20 max HP (and heal 20).', cost: 20, apply: (m, p) => { p.maxHp += 20; p.hp += 20; } },
   { id: 'core',  name: 'Ember Core',      desc: '+10% all damage.',       cost: 25, apply: (m) => { m.coreMult *= 1.10; recalcDmg(m); } },
   { id: 'tome',  name: 'Mystery Tome',    desc: 'Pick 1 of 3 upgrades right now.', cost: 30, apply: null },
+  { id: 'kindle',name: 'Ember Kindling',  desc: 'Charge your ultimate by 30 seconds.', cost: 35, apply: () => { if (G.ult) G.ult.cd = Math.max(0, G.ult.cd - CONFIG.ultimates.kindleCharge); } },
 ];
 const VENDOR_MUTATION_COST = 80;   // one mutation offered per merchant visit; once you buy one, no more this run
 
@@ -423,7 +506,7 @@ const RELICS = [
     effect: (L, v) => `Keep moving to build Dread over 2s: up to +${v.spd}% move speed and +${v.dmg}% damage. Stopping or Flame Step resets it.`,
     drawback: 'Take +15% damage while standing still.' },
   { id: 'censer', boss: 'deathknight', name: 'Blight-Censer', lv: { dmg: [40, 60, 80] },
-    effect: (L, v) => `Every Combust leaves a necrotic rune that detonates 1.5s later for ${v.dmg} damage and knocks enemies back.`,
+    effect: (L, v) => `Every power spell blast leaves a necrotic rune that detonates 1.5s later for ${v.dmg} damage and knocks enemies back.`,
     drawback: 'Alt spell cooldown +20%.' },
   { id: 'gauntlets', boss: 'knight', name: 'Crucible Gauntlets', lv: { pierce: [40, 50, 60] },
     effect: (L, v) => `Ignore ${v.pierce}% of enemy armor, and deal +30% damage to shields.`,
@@ -490,7 +573,12 @@ function sanitizeSave(o) {
   for (const pk of PERKS) out.perks[pk.id] = num(o.perks && o.perks[pk.id], pk.max);
   out.sprite.level = num(o.sprite && o.sprite.level, CONFIG.sprite.levels.length);
   out.sprite.name = cleanName(o.sprite && o.sprite.name) || 'Cinder';
+  const cleared = !!((o.records && Number(o.records.clear) > 0) || (Array.isArray(o.history) && o.history.some(h => h && h.r === 'cleared')));
   out.unlocks = { ray: !!(o.unlocks && o.unlocks.ray) };
+  for (const k of ['whip', 'breath', 'trap']) out.unlocks[k] = !!(o.unlocks && o.unlocks[k]) || cleared;
+  out.hearts = num(o.hearts, 999);
+  out.ult = { overdrive: num(o.ult && o.ult.overdrive, 3), fiend: num(o.ult && o.ult.fiend, 3), eq: null };
+  if (o.ult && ['overdrive', 'fiend'].includes(o.ult.eq) && out.ult[o.ult.eq] > 0) out.ult.eq = o.ult.eq;
   out.touchSeen = !!o.touchSeen;
   out.relics = {};
   for (const r of RELICS) out.relics[r.id] = num(o.relics && o.relics[r.id], CONFIG.relicCopies[2]);
@@ -501,11 +589,13 @@ function sanitizeSave(o) {
     const pv = Number(o.relicPity && o.relicPity[b]);
     out.relicPity[b] = Number.isFinite(pv) ? clamp(pv, 0, 1) : 0;
   }
-  out.loadout = { primary: (o.loadout && o.loadout.primary === 'ray' && out.unlocks.ray) ? 'ray' : 'firebolt' };
+  const lp = o.loadout && o.loadout.primary, la = o.loadout && o.loadout.alt;
+  out.loadout = { primary: (lp === 'ray' && out.unlocks.ray) || (lp === 'whip' && out.unlocks.whip) ? lp : 'firebolt',
+                  alt: ['breath', 'trap'].includes(la) && out.unlocks[la] ? la : 'combust' };
   out.history = (Array.isArray(o.history) ? o.history : []).slice(0, 20).map(h => ({
     t: num(h && h.t, 1e14), r: ['dead', 'banked', 'cleared'].includes(h && h.r) ? h.r : 'dead',
     w: num(h && h.w, 9999), s: num(h && h.s, 1e7), k: num(h && h.k, 1e8), g: num(h && h.g, 1e6),
-    p: (h && h.p) === 'ray' ? 'ray' : 'firebolt', top: cleanText(h && h.top, 24),
+    p: ['ray', 'whip'].includes(h && h.p) ? h.p : 'firebolt', top: cleanText(h && h.top, 24),
   }));
   const rs = (o.records && o.records.splits) || {};
   out.records = { clear: num(o.records && o.records.clear, 1e7), splits: {} };
@@ -575,7 +665,7 @@ const SAVE = loadSave();
 /* ---------- input ---------- */
 const keys = {};
 const mouse = { x: W / 2, y: H / 2, left: false };
-const pressed = { combust: false, step: false };
+const pressed = { combust: false, step: false, ult: false };
 let keyHandler = null;
 let state = 'title';
 let G = null;
@@ -592,6 +682,7 @@ addEventListener('keydown', (e) => {
   if (state !== 'playing') return;
   if (k === ' ') pressed.step = true;
   if (k === 'e' || k === 'q') pressed.combust = true;
+  if (k === 'r' || k === 'f') pressed.ult = true;
   if (k === 't') { SAVE.aimAssist = !SAVE.aimAssist; writeSave(); toast('Aim assist ' + (SAVE.aimAssist ? 'ON' : 'OFF')); }
   if (CONFIG.dev && k === 'k') devClear();
   if (CONFIG.dev && k === 'b') devSkipToBoss();
@@ -630,10 +721,13 @@ function newRun() {
          pyreSpread: null, stackHalve: false, burnStackMult: 1, crit: 0, critBurn: 0, altBurn: 0, echo: false,
          cataDmg: 1, postStep: false, comet: false, shieldPct: 0, bloodfire: false,
          rapid: false, boltRange: 1, molten: false, solar: false, sticky: false, supernova: false, cluster: false,
-         chainEx: false, wardBreak: false, secondSun: false, kindred: false, momentum: false, ashCloak: false, crown: false },
+         chainEx: false, wardBreak: false, secondSun: false, kindred: false, momentum: false, ashCloak: false, crown: false,
+         whipRange: 1, whipArc: 1, whipCd: 1, backlash: false, scourge: false, searLash: false,
+         breathDur: 1, breathArc: 1, breathRange: 1, breathDps: 1, breathFast: false, roar: false, wyrmfire: false,
+         trapMax: 0, trapRadius: 1, trapStacks: 0, trapChain: false, trapCluster: false, tarPit: false },
     taken: {}, shopBuys: {}, boons: [], meteors: [], resumeT: 0,
     cloutMult: 1 + 0.05 * perk('fortune'), rerolls: perk('reroll'),
-    dmgBy: {}, splits: {}, fuses: [], heals: [], rays: [], primary: SAVE.loadout.primary, alt: 'combust',
+    dmgBy: {}, splits: {}, fuses: [], heals: [], rays: [], primary: SAVE.loadout.primary, alt: SAVE.loadout.alt,
     tags: {}, specs: {}, mutated: {}, mutList: [], mutPity: 0, vendorMutBought: false, vendorOffer: null,
     rapidStacks: 0, rapidT: 0, heat: 0, overheatT: 0, cauterT: 0, cauterCd: 0, shield: 0, momentumT: 0, ashT: 0,
     crownN: 0, leechKills: 0, echoN: 0, echoT: 0, postStepT: 0, sunA: 0, pyreT: 2, phaseHit: null, rayPoolT: 0,
@@ -659,6 +753,9 @@ function newRun() {
   if (RL.censer) gm.altCd *= 1.2;
   if (RL.gauntlets) { gm.boltRange *= 0.8; gm.rayRange *= 0.8; gm.combustRange *= 0.8; }
   if (RL.spur) gm.stepCdMult *= 1.35;
+  G.whips = []; G.traps = []; G.breathT = 0; G.breathMax = 0; G.breathCast = 0; G.whipN = 0; G.fiend = null; G.taunting = false; G.p.cdWhip = 0;
+  const ue = SAVE.ult.eq;
+  G.ult = ue && SAVE.ult[ue] > 0 ? { kind: ue, L: SAVE.ult[ue], cd: CONFIG.ultimates.cooldown * (1 - CONFIG.ultimates.startCharge), t: 0, auraT: 0 } : null;
   G.sprite = SAVE.sprite.level > 0 ? { x: G.p.x - 30, y: G.p.y - 30, t: 0, fireT: 1, boomT: 3 } : null;
 }
 
@@ -734,7 +831,7 @@ function startWave() {
 
 function endWave() {
   G.waveActive = false;
-  G.eshots = []; G.orbs = []; G.hazards = []; G.marks = [];
+  G.eshots = []; G.orbs = []; G.hazards = []; G.marks = []; G.traps = [];
   const bonus = CONFIG.clout.waveBase + CONFIG.clout.waveGrowth * G.wave;
   addClout(bonus);
   let msg = `Wave ${G.wave} cleared! +${bonus} clout`;
@@ -827,12 +924,14 @@ function spawnEnemy(item, at) {
 }
 
 /* ---------- damage sources (for the end-of-run breakdown) ---------- */
-const NO_TEXT = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool', 'secondsun']);
+const NO_TEXT = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool', 'secondsun', 'breath', 'tar']);
 function sourceLabel(src) {
   return ({ bolt: 'Firebolt', ray: 'Scorching Ray', combust: 'Combust', burn: 'Burn', trail: 'Flame Step trail',
     crater: 'Molten Crater', ignite: 'Ignition Step', sprite: SAVE.sprite.name + ' (bolts)', spriteboom: SAVE.sprite.name + ' (mini-Combust)',
     aura: 'Heat Aura', meteor: 'Meteor', chain: 'Chain Combust', volatile: 'Volatile explosions',
-    raypool: 'Searing Point', chainball: 'Chain Explosion', censer: 'Blight-Censer runes', spur: 'Cinder-Spur slash', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
+    raypool: 'Searing Point', chainball: 'Chain Explosion', censer: 'Blight-Censer runes', spur: 'Cinder-Spur slash',
+    whip: 'Flame Whip', breath: "Dragon's Breath", roar: "Dragon's Roar", trap: 'Flame Trap', tar: 'Tar Pit',
+    fiend: 'Fire Fiend', fiendbolt: 'Fire Fiend bolts', odaura: 'Overdrive aura', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
 }
 function fmtNum(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : Math.round(n) + ''; }
 function fmtTime(sec) { sec = Math.round(sec); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
@@ -853,12 +952,12 @@ function knightBlocks(e, from) {
   const a = Math.atan2(from.y - e.y, from.x - e.x);
   return Math.abs(angDiff(a, e.ai.facing)) < e.def.blockArc;
 }
-const CONTINUOUS = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool', 'secondsun']);
+const CONTINUOUS = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool', 'secondsun', 'breath', 'tar']);
 
 function damageEnemy(e, dmg, src, from) {
   if (e.dead) return;
   if (e.kind === 'knight' && e.ai.state === 'retreat') return;
-  if (e.kind === 'deathknight' && e.ai.immune) { if ((e.blockTxtT || 0) <= 0) { addText(e.x, e.y - e.r - 6, 'IMMUNE', '#b48cff', 14); e.blockTxtT = 0.5; } return; }
+  if (e.kind === 'deathknight' && e.ai.immune) { if ((e.blockTxtT || 0) <= 0) { addText(e.x, e.y - e.r - 6, 'IMMUNE', '#b48cff', 14); e.blockTxtT = 1.2; } return; }
   if (knightBlocks(e, from)) {
     dmg *= e.def.blockMult;
     if (e.blockTxtT <= 0) { addText(e.x, e.y - e.r - 6, 'BLOCK', '#c9c2b8', 14); e.blockTxtT = 0.35; }
@@ -912,6 +1011,7 @@ function killEnemy(e, src) {
   burst(e.x, e.y, e.type === 'boss' ? 80 : 14, e.def.color === '#3b2f2c' ? '#ff8a3d' : e.def.color, e.type === 'boss' ? 300 : 160);
   const m = G.m, pl = G.p;
   G.leechKills++;
+  if (G.ult && G.ult.t <= 0) G.ult.cd = Math.max(0, G.ult.cd - (e.type === 'boss' ? CONFIG.ultimates.bossKillCut : CONFIG.ultimates.killCut));
   if (m.leech && G.leechKills % 5 === 0) healPlayer(m.leech, 'leech');
   const RL = G.rel;
   if (G.phyl && G.phyl.charges < G.phyl.max && ++G.phyl.kills >= G.phyl.per) { G.phyl.kills = 0; G.phyl.charges++; toast(`Phylactery charged (${G.phyl.charges}/${G.phyl.max})`, 1.8); }
@@ -943,6 +1043,11 @@ function killEnemy(e, src) {
     dropGilded(e.x, e.y, e.tier.gilded);
     toast(e.def.name + (e.kind === 'knight' ? ' is defeated. For now…' : ' falls!'), 3.5);
     awardRelic(e.kind);
+    if (G.wave >= CONFIG.waves.total) {
+      const n = CONFIG.ultimates.heartsPerKill;
+      SAVE.hearts += n; G.heartsRun = (G.heartsRun || 0) + n; writeSave();
+      setTimeout(() => { if (G) toast(`🔥 ASHEN HEART +${n} (${SAVE.hearts} held) · spend it at the Mancer Altar`, 4.5); }, 3200);
+    }
   }
 }
 
@@ -1035,8 +1140,8 @@ function updateRay(dt, channeling) {
     if (SAVE.aimAssist) { const t = assistTarget(CONFIG.aimAssist.boltRadius, false); if (t) ang = Math.atan2(t.y - p.y, t.x - p.x); }
     const w = RC.width * m.rayWidth;
     const rateF = 1 + (1 / m.boltCdMult - 1) * RC.rateWeight;
-    let dps = RC.dps * m.dmg * m.boltDmgMult * rateF * m.rayDps * (1 + m.crit);
-    if (m.solar) { G.heat = Math.min(100, G.heat + 25 * dt); dps *= 1 + G.heat / 100;
+    let dps = RC.dps * m.dmg * m.boltDmgMult * rateF * m.rayDps * (1 + m.crit) * offMult('ray');
+    if (m.solar && G.primary === 'ray') { G.heat = Math.min(100, G.heat + 25 * dt); dps *= 1 + G.heat / 100;
       if (G.heat >= 100) { G.overheatT = 2.5; if (!G.god) G.p.hp = Math.max(1, G.p.hp - 8); G.hurtFlash = 0.3; addText(p.x, p.y - 26, 'OVERHEAT', '#ff6b3d', 16); } }
     const angles = m.prism ? [ang - RC.prismAngle, ang, ang + RC.prismAngle] : [ang];
     const maxLen = RC.length * m.rayRange * (m.prism ? RC.prismRange : 1);
@@ -1079,9 +1184,169 @@ function fireBolt() {
     G.bolts.push({ x: p.x + Math.cos(a) * p.r, y: p.y + Math.sin(a) * p.r,
       vx: Math.cos(a) * F.speed, vy: Math.sin(a) * F.speed, traveled: 0,
       pierce: F.pierce + m.pierce, hit: new Set(), dead: false, range: F.range * m.boltRange,
-      dmg: F.damage * m.dmg * m.boltDmgMult, stacks: F.burnStacks + m.boltStacks, src: 'bolt' });
+      dmg: F.damage * m.dmg * m.boltDmgMult * offMult('firebolt'), stacks: F.burnStacks + m.boltStacks, src: 'bolt' });
   }
 }
+
+function altBaseCd() { return (CONFIG[G.alt] || CONFIG.combust).cooldown; }
+function ultScale() { return 1 + CONFIG.ultimates.scalePerWave * G.wave; }
+function offMult(spell) {   // Overdrive: spells you borrowed (not your equipped primary) hit harder per Barrage card
+  if (spell === G.primary) return 1;
+  const U = CONFIG.ultimates.overdrive;
+  return U.offBase + U.offPerCard * (G.tags.barrage || 0) + (G.ult && G.ult.L >= 3 ? U.offL3Bonus : 0);
+}
+function overdriveSpells() {
+  if (!G.ult || G.ult.kind !== 'overdrive' || G.ult.t <= 0) return [G.primary];
+  const n = CONFIG.ultimates.overdrive.weapons[G.ult.L - 1];
+  const order = G.primary === 'firebolt' ? ['firebolt', 'whip', 'ray'] : G.primary === 'ray' ? ['ray', 'firebolt', 'whip'] : ['whip', 'firebolt', 'ray'];
+  return order.slice(0, n);
+}
+function castAlt() {
+  const m = G.m, p = G.p;
+  if (G.alt === 'combust') { castCombust(); return; }
+  if (m.shieldPct) G.shield = Math.min(p.maxHp * m.shieldPct * 2, G.shield + p.maxHp * m.shieldPct);
+  if (G.alt === 'breath') { G.breathMax = G.breathT = CONFIG.breath.duration * m.breathDur; G.breathCast++; return; }
+  if (G.alt === 'trap') {
+    const T = CONFIG.trap;
+    let tx = mouse.x, ty = mouse.y;
+    if (touch.on) { tx = p.x + Math.cos(p.angle) * CONFIG.touch.aimDistance; ty = p.y + Math.sin(p.angle) * CONFIG.touch.aimDistance; }   // phones: throw along your aim
+    const d = Math.hypot(tx - p.x, ty - p.y);
+    if (d > T.throwRange) { tx = p.x + (tx - p.x) / d * T.throwRange; ty = p.y + (ty - p.y) / d * T.throwRange; }
+    const M = CONFIG.arena.margin + 10;
+    const put = (x, y, pow) => { G.traps.push({ x: clamp(x, M, W - M), y: clamp(y, M, H - M), arm: T.armTime, pow, done: false }); };
+    put(tx, ty, 1);
+    if (m.trapCluster) for (const a of [0.9, 2.6]) { const an = Math.random() * 6.28 + a; put(tx + Math.cos(an) * 55, ty + Math.sin(an) * 55, 0.6); }
+    const max = T.maxTraps + m.trapMax + (m.trapCluster ? 2 : 0);
+    while (G.traps.length > max) G.traps.shift();
+    burst(tx, ty, 8, '#ff7a2a', 90);
+  }
+}
+function trapBlast(tr, bonus) {
+  const T = CONFIG.trap, m = G.m;
+  if (tr.done) return;
+  tr.done = true;
+  const R = T.radius * m.trapRadius * (tr.pow < 1 ? 0.75 : 1);
+  smallBlast(tr.x, tr.y, R, T.damage * tr.pow * m.cataDmg * (bonus || 1), T.burnStacks + m.trapStacks + m.altBurn, '#ff7a2a', 'trap');
+  G.shake = Math.max(G.shake, 5);
+  if (m.tarPit) G.zones.push({ x: tr.x, y: tr.y, r: T.tarRadius, life: T.tarLife, max: T.tarLife, dps: T.tarDps, src: 'tar' });
+  if (G.rel.censer && tr.pow >= 1) G.runes.push({ x: tr.x, y: tr.y, t: 1.5, max: 1.5 });
+  if (m.trapChain) for (const o of G.traps) if (!o.done && o.arm <= 0 && d2(o, tr) < T.chainRadius ** 2) trapBlast(o, 1 + T.chainBonus);
+}
+function crackWhip(angle, mult, full, borrowed) {
+  const p = G.p, WC = CONFIG.whip, m = G.m;
+  const range = WC.range * m.whipRange, half = full ? Math.PI : WC.arc * m.whipArc / 2;
+  const base = WC.damage * m.dmg * m.boltDmgMult * mult * offMult('whip');
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const dx = e.x - p.x, dy = e.y - p.y, dist = Math.hypot(dx, dy);
+    if (dist > range + e.r) continue;
+    if (!full && Math.abs(angDiff(Math.atan2(dy, dx), angle)) > half + Math.atan2(e.r, Math.max(dist, 1))) continue;
+    const tip = dist > range * (1 - WC.tipShare);
+    const isCrit = m.crit && Math.random() < m.crit;
+    let dmg = base * (isCrit ? 2 : 1), stk = WC.burnStacks + m.boltStacks + (isCrit ? m.critBurn : 0);
+    if (m.searLash && tip) { dmg *= 2; stk += 2; }
+    if (!knightBlocks(e, p)) addBurn(e, stk);
+    damageEnemy(e, dmg, 'whip', p);
+    if (isCrit) addText(e.x, e.y - e.r - 18, 'CRIT', '#ffe066', 12);
+  }
+  G.whips.push({ a: angle, half, range, life: 0.16, max: 0.16, gold: m.searLash });
+}
+function doWhip() {
+  const p = G.p, m = G.m;
+  let a = p.angle;
+  if (SAVE.aimAssist) { const t = assistTarget(CONFIG.aimAssist.boltRadius, false); if (t) a = Math.atan2(t.y - p.y, t.x - p.x); }
+  G.whipN++;
+  const spin = m.scourge && G.whipN % 3 === 0;
+  crackWhip(a, spin ? 1.5 : 1, spin);
+  if (m.backlash && !spin) crackWhip(a + Math.PI, 0.5, false);
+}
+function updateBreath(dt) {
+  if (G.breathT <= 0) return;
+  const p = G.p, B = CONFIG.breath, m = G.m;
+  G.breathT -= dt;
+  const prog = 1 - G.breathT / Math.max(0.01, G.breathMax);
+  const grow = m.wyrmfire ? prog : 0;
+  const range = B.range * m.breathRange * (1 + 0.6 * grow), half = B.arc * m.breathArc;
+  let a = p.angle;
+  if (SAVE.aimAssist) { const t = assistTarget(CONFIG.aimAssist.combustRadius, false); if (t) a = Math.atan2(t.y - p.y, t.x - p.x); }
+  G.breathA = a; G.breathR = range; G.breathH = half;
+  const dps = B.dps * m.dmg * m.cataDmg * m.breathDps * (1 + 0.4 * grow);
+  const every = B.stackEvery / (m.breathFast ? 2 : 1);
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const dx = e.x - p.x, dy = e.y - p.y, dist = Math.hypot(dx, dy);
+    if (dist > range + e.r || Math.abs(angDiff(Math.atan2(dy, dx), a)) > half + Math.atan2(e.r, Math.max(dist, 1))) continue;
+    damageEnemy(e, dps * dt, 'breath', p);
+    if (e.dead) continue;
+    e.breathAcc = (e.breathAcc || 0) + dt;
+    if (e.breathAcc >= every) { e.breathAcc -= every; if (!knightBlocks(e, p)) addBurn(e, 1 + (m.altBurn && e.breathCast !== G.breathCast ? m.altBurn : 0)); e.breathCast = G.breathCast; }
+  }
+  if (Math.random() < dt * 60) { const an = a + rand(-half, half), sp = rand(200, 380);
+    G.parts.push({ x: p.x + Math.cos(an) * 14, y: p.y + Math.sin(an) * 14, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: range / sp, max: range / sp, color: Math.random() < 0.5 ? '#ff8a3d' : '#ffcf5a', size: rand(3, 6) }); }
+  if (G.breathT <= 0) {
+    const tx = p.x + Math.cos(a) * range * 0.85, ty = p.y + Math.sin(a) * range * 0.85;
+    if (m.roar) { G.shake = Math.max(G.shake, 8); smallBlast(tx, ty, B.roarRadius, B.roarDamage * m.cataDmg, B.roarStacks, '#ff5a1f', 'roar'); }
+    if (G.rel.censer) G.runes.push({ x: tx, y: ty, t: 1.5, max: 1.5 });
+  }
+}
+
+/* ---------- ultimates ---------- */
+function castUltimate() {
+  const u = G.ult, p = G.p;
+  if (u.kind === 'overdrive') {
+    u.t = CONFIG.ultimates.overdrive.duration[u.L - 1]; u.auraT = 0;
+    G.shake = 14; burst(p.x, p.y, 50, '#ffcf5a', 380); toast('OVERDRIVE!', 2);
+  } else {
+    const F = CONFIG.ultimates.fiend, i = u.L - 1, M = CONFIG.arena.margin + F.radius;
+    const fx = touch.on ? p.x + Math.cos(p.angle) * 160 : mouse.x, fy = touch.on ? p.y + Math.sin(p.angle) * 160 : mouse.y;
+    G.fiend = { x: clamp(fx, M, W - M), y: clamp(fy, M, H - M), r: F.radius, hp: p.maxHp * F.hpMult[i], maxHp: p.maxHp * F.hpMult[i],
+                t: F.duration[i], atkT: 0.4, shotT: 0.6, L: u.L, swing: 0 };
+    u.t = F.duration[i];
+    G.shake = 12; burst(G.fiend.x, G.fiend.y, 50, '#ff5a1f', 340); toast('A Fire Fiend answers your call!', 2.2);
+  }
+}
+function fiendExplode() {
+  const f = G.fiend, F = CONFIG.ultimates.fiend, i = f.L - 1;
+  G.fiend = null;
+  G.shake = 16;
+  smallBlast(f.x, f.y, F.blastRadius[i], F.blastDmg[i] * ultScale(), F.blastStacks, '#ff5a1f', 'fiend');
+  burst(f.x, f.y, 50, '#ff8a3d', 360);
+  if (f.L >= 3) G.zones.push({ x: f.x, y: f.y, r: 80, life: 4, max: 4, dps: 30, src: 'crater' });
+  if (G.ult && G.ult.kind === 'fiend') { G.ult.t = 0; G.ult.cd = CONFIG.ultimates.cooldown; }
+}
+function updateUltimate(dt) {
+  const u = G.ult; if (!u) return;
+  const p = G.p, U = CONFIG.ultimates;
+  if (u.kind === 'overdrive' && u.t > 0) {
+    u.t -= dt; u.auraT -= dt;
+    const O = U.overdrive, i = u.L - 1;
+    if (u.auraT <= 0) {
+      u.auraT = O.auraBurnEvery;
+      const R = O.auraRadius[i];
+      for (const e of G.enemies) if (!e.dead && d2(e, p) < (R + e.r) ** 2) { damageEnemy(e, O.auraDps[i] * O.auraBurnEvery * m_dmg() * ultScale(), 'odaura', p); if (!e.dead) addBurn(e, 1); }
+    }
+    if (u.t <= 0) { u.cd = U.cooldown; toast('Overdrive fades', 1.2); }
+  } else if (u.kind === 'fiend' && G.fiend) {
+    const f = G.fiend, F = U.fiend, i = f.L - 1;
+    f.t -= dt; f.atkT -= dt; f.shotT -= dt; f.swing = Math.max(0, f.swing - dt);
+    let near = null, nd = Infinity;
+    for (const e of G.enemies) { if (e.dead) continue; const dd = d2(e, f); if (dd < nd) { nd = dd; near = e; } }
+    if (near && nd > (F.meleeRange * 0.6) ** 2) moveToward(f, near.x, near.y, F.speed, dt);
+    if (f.atkT <= 0 && near && nd < (F.meleeRange + near.r) ** 2) {
+      f.atkT = F.meleeEvery; f.swing = 0.2; f.swingA = Math.atan2(near.y - f.y, near.x - f.x);
+      for (const e of G.enemies) if (!e.dead && d2(e, f) < (F.meleeRange + e.r) ** 2) { damageEnemy(e, F.meleeDmg[i] * m_dmg() * ultScale(), 'fiend', f); if (!e.dead) addBurn(e, 1); }
+    }
+    if (F.shotDmg[i] > 0 && f.shotT <= 0 && near && nd < F.shotRange ** 2) {
+      f.shotT = F.shotEvery;
+      const a = Math.atan2(near.y - f.y, near.x - f.x), sp = 560;
+      G.bolts.push({ x: f.x, y: f.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, traveled: 0, pierce: 0, hit: new Set(), dead: false,
+                     range: F.shotRange + 60, dmg: F.shotDmg[i] * m_dmg() * ultScale(), stacks: 1, src: 'fiendbolt' });
+    }
+    f.x = clamp(f.x, CONFIG.arena.margin + f.r, W - CONFIG.arena.margin - f.r); f.y = clamp(f.y, CONFIG.arena.margin + f.r, H - CONFIG.arena.margin - f.r);
+    if (f.t <= 0 || f.hp <= 0) fiendExplode();
+  } else if (u.t <= 0 && u.cd > 0) u.cd -= dt;
+}
+function m_dmg() { return G.m.dmg; }
 
 function castCombust() {
   const p = G.p, C = CONFIG.combust;
@@ -1189,6 +1454,7 @@ function densestSpot() {
 
 function hurtPlayer(dmg, src) {
   const p = G.p, RL = G.rel;
+  if (G.taunting) { if (G.fiend) { G.fiend.hp -= dmg * G.m.dmgTaken; } return; }   // a taunted enemy's attack landed on the Fire Fiend
   if (p.iframes > 0 || p.dashT > 0 || G.god || state !== 'playing') return;
   const fromA = src ? Math.atan2(src.y - p.y, src.x - p.x) : null;
   if (RL.pavise && src && src.isShot && mouse.left && G.paviseT <= 0 && Math.abs(angDiff(fromA, p.angle)) < RL.pavise.arc * Math.PI / 360) {
@@ -1211,6 +1477,12 @@ function hurtPlayer(dmg, src) {
   const w = G.wager;
   if (w && w.id === 'untouchable' && G.waveActive && !w.done) { w.done = true; w.won = false; toast('Untouchable broken: wager lost'); }
   if (p.hp <= 0) {
+    if (G.fiend) {
+      p.hp = p.maxHp * CONFIG.ultimates.fiend.saveHp; p.iframes = 1.5;
+      toast('The Fire Fiend takes the killing blow for you!', 3);
+      fiendExplode();
+      return;
+    }
     if (G.phyl && G.phyl.charges > 0) {
       G.phyl.charges--;
       p.hp = p.maxHp * 0.35; p.iframes = 2; G.shake = 16;
@@ -1497,7 +1769,9 @@ function update(dt) {
   }
   if (m.rapid) { G.rapidT -= dt; if (G.rapidT <= 0) G.rapidStacks = Math.max(0, G.rapidStacks - 10 * dt); }
 
+  const odSpells = overdriveSpells();
   const channeling = G.primary === 'ray' && mouse.left && !(G.overheatT > 0);
+  const rayOn = mouse.left && odSpells.includes('ray') && !(G.overheatT > 0 && G.primary === 'ray');
   if (p.dashT > 0) {
     p.dashT -= dt;
     p.x += p.dvx * dt; p.y += p.dvy * dt;
@@ -1522,7 +1796,7 @@ function update(dt) {
       }
     }
   } else {
-    const sp = P.speed * m.speed * (channeling ? CONFIG.ray.moveMult : 1) * (G.postStepT > 0 ? 1.3 : 1) * (G.rel.greaves ? 1 + G.dread * G.rel.greaves.spd / 100 : 1);
+    const sp = P.speed * m.speed * (channeling ? CONFIG.ray.moveMult : 1) * (G.breathT > 0 ? CONFIG.breath.moveMult : 1) * (G.postStepT > 0 ? 1.3 : 1) * (G.rel.greaves ? 1 + G.dread * G.rel.greaves.spd / 100 : 1);
     p.x += ix * sp * dt; p.y += iy * sp * dt;
   }
   p.x = clamp(p.x, M + p.r, W - M - p.r);
@@ -1530,7 +1804,7 @@ function update(dt) {
   p.vx = (p.x - (p.px ?? p.x)) / Math.max(dt, 0.001); p.vy = (p.y - (p.py ?? p.y)) / Math.max(dt, 0.001); p.px = p.x; p.py = p.y;
   p.angle = Math.atan2(mouse.y - p.y, mouse.x - p.x);
   p.iframes = Math.max(0, p.iframes - dt);
-  p.cdBolt -= dt; p.cdCombust -= dt;
+  p.cdBolt -= dt; p.cdCombust -= dt; p.cdWhip -= dt;
   // Flame Step charges
   if (p.stepCharges < m.stepMax) {
     p.cdStep -= dt;
@@ -1538,18 +1812,30 @@ function update(dt) {
   } else p.cdStep = 0;
 
   const silenced = G.wager && G.wager.id === 'silence' && G.waveActive;
-  if (G.primary === 'firebolt' && mouse.left && p.cdBolt <= 0) { fireBolt(); p.cdBolt = F.cooldown * m.cd * m.boltCdMult / (1 + (m.rapid ? G.rapidStacks / 100 : 0)); }
-  updateRay(dt, channeling);
+  if (odSpells.includes('firebolt') && mouse.left && p.cdBolt <= 0) { fireBolt(); p.cdBolt = F.cooldown * m.cd * m.boltCdMult / (1 + (m.rapid ? G.rapidStacks / 100 : 0)); }
+  if (odSpells.includes('whip') && mouse.left && p.cdWhip <= 0) { doWhip(); p.cdWhip = CONFIG.whip.cooldown * m.cd * m.boltCdMult * m.whipCd; }
+  updateRay(dt, rayOn);
+  updateBreath(dt);
+  updateUltimate(dt);
+  if (pressed.ult) {
+    pressed.ult = false;
+    const u = G.ult;
+    if (!u) toast('No ultimate equipped. Unlock one at the Mancer Altar.', 2);
+    else if (silenced) toast('Silenced!');
+    else if (u.t > 0) { }
+    else if (u.cd > 0) toast(`Ultimate charging: ${Math.ceil(u.cd)}s`, 1.2);
+    else castUltimate();
+  }
   if (pressed.combust) {
     pressed.combust = false;
     if (silenced) toast('Silenced!');
-    else if (p.cdCombust <= 0 || G.echoT > 0) {
-      if (m.supernova && !G.enemies.some(e => !e.dead && e.burn > 0)) toast('Supernova: nothing is burning yet', 1.2);
+    else if ((p.cdCombust <= 0 || G.echoT > 0) && G.breathT <= 0) {
+      if (G.alt === 'combust' && m.supernova && !G.enemies.some(e => !e.dead && e.burn > 0)) toast('Supernova: nothing is burning yet', 1.2);
       else {
-        castCombust();
+        castAlt();
         if (G.echoT > 0 && p.cdCombust > 0) G.echoT = 0;   // the free Echo recast
         else {
-          p.cdCombust = CONFIG.combust.cooldown * m.cd * m.altCd;
+          p.cdCombust = altBaseCd() * m.cd * m.altCd;
           G.echoN++;
           if (m.echo && G.echoN % 3 === 0) { G.echoT = 2; toast('Echo: recast free!', 1.2); }
         }
@@ -1742,6 +2028,9 @@ function update(dt) {
     }
 
     if (e.mistT > 0) e.mistT -= dt;
+    const taunted = G.fiend && (e.type !== 'boss' || G.fiend.L >= CONFIG.ultimates.fiend.tauntBossesFrom);
+    let tsv = null;
+    if (taunted) { tsv = [p.x, p.y, p.vx, p.vy]; p.x = G.fiend.x; p.y = G.fiend.y; p.vx = 0; p.vy = 0; G.taunting = true; }
     if (e.fearT > 0 && e.type !== 'boss') {
       e.fearT -= dt; moveToward(e, p.x, p.y, -e.spd * 0.9, dt);
     } else if (e.type === 'caster') {
@@ -1780,9 +2069,14 @@ function update(dt) {
         }
       }
     } else if (e.kind === 'colossus') colossusAI(e, dt);
-    else if (e.kind === 'knight') { knightAI(e, dt); if (e.dead) continue; }
+    else if (e.kind === 'knight') knightAI(e, dt);
     else if (e.kind === 'deathknight') deathKnightAI(e, dt);
     else moveToward(e, p.x, p.y, e.spd, dt);
+    if (tsv) {
+      [p.x, p.y, p.vx, p.vy] = tsv; G.taunting = false;
+      if (G.fiend && d2(e, G.fiend) < (e.r + G.fiend.r) ** 2 && (e.fiendT = (e.fiendT || 0) - dt) <= 0) { G.fiend.hp -= e.dmg; e.fiendT = 0.7; }
+    }
+    if (e.dead) continue;
 
     const contact = (e.kind !== 'knight' || e.ai.state === 'dash') && !(e.type === 'jumper' && e.ai.state === 'leap');
     const rr = e.r + p.r;
@@ -1811,11 +2105,22 @@ function update(dt) {
   for (const s of G.eshots) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     if (s.life <= 0 || s.x < M || s.x > W - M || s.y < M || s.y > H - M) { s.dead = true; continue; }
+    if (G.fiend && d2(s, G.fiend) < (s.r + G.fiend.r) ** 2) { s.dead = true; G.fiend.hp -= s.dmg; continue; }
     if (d2(s, p) < (s.r + p.r) ** 2) { s.dead = true; hurtPlayer(s.dmg, s); }
   }
   G.eshots = G.eshots.filter(s => !s.dead);
   for (const h of G.hazards) { h.life -= dt; if (d2(h, p) < (h.r + p.r) ** 2) hurtPlayer(10, h); }
   G.hazards = G.hazards.filter(h => h.life > 0);
+
+  // --- whip fx, traps ---
+  for (const w of G.whips) w.life -= dt;
+  G.whips = G.whips.filter(w => w.life > 0);
+  for (const tr of G.traps) {
+    if (tr.arm > 0) { tr.arm -= dt; continue; }
+    const trg = CONFIG.trap.trigger;
+    if (G.enemies.some(e => !e.dead && d2(e, tr) < (trg + e.r) ** 2)) trapBlast(tr);
+  }
+  G.traps = G.traps.filter(tr => !tr.done);
 
   // --- relic and Death Knight effects ---
   for (const mi of G.mists) {
@@ -1966,6 +2271,13 @@ function drawWorld() {
     circle(h.x, h.y, h.r, `rgba(180,30,30,${0.45 * a})`, `rgba(255,80,60,${0.6 * a})`, 1.5);
   }
   for (const mi of G.mists) circle(mi.x, mi.y, mi.r, `rgba(120,80,170,${0.3 * mi.life / mi.max})`);
+  for (const tr of G.traps) {
+    const armed = tr.arm <= 0, r = tr.pow < 1 ? 9 : 12;
+    circle(tr.x, tr.y, CONFIG.trap.trigger, armed ? 'rgba(255,120,40,0.07)' : null, armed ? 'rgba(255,140,60,0.35)' : null, 1);
+    ctx.fillStyle = armed ? '#ff7a2a' : '#7a4a2a';
+    ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + G.time * 0.5, rr = i % 2 ? r * 0.5 : r; ctx.lineTo(tr.x + Math.cos(a) * rr, tr.y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();
+    if (armed) circle(tr.x, tr.y, 3 + Math.sin(G.time * 10) * 1.2, '#ffe066');
+  }
   for (const ru of G.runes) {
     const f = 1 - ru.t / ru.max;
     circle(ru.x, ru.y, 90 * (0.3 + 0.7 * f), `rgba(155,89,214,${0.08 + 0.1 * f})`, 'rgba(190,140,255,0.8)', 2);
@@ -2117,6 +2429,35 @@ function drawWorld() {
     ctx.fillRect(bx, by, 48 * (G.overheatT > 0 ? 1 : G.heat / 100), 5);
   }
   if (G.shield > 0) circle(G.p.x, G.p.y, G.p.r + 6, null, 'rgba(150,210,255,0.6)', 2);
+  for (const w of G.whips) {
+    const f = w.life / w.max, pp = G.p;
+    ctx.strokeStyle = w.gold ? `rgba(255,224,102,${f})` : `rgba(255,140,60,${f})`; ctx.lineWidth = 3 + 5 * f;
+    ctx.beginPath(); ctx.arc(pp.x, pp.y, w.range * (0.75 + 0.25 * (1 - f)), w.a - w.half, w.a + w.half); ctx.stroke();
+  }
+  if (G.breathT > 0 && G.breathR) {
+    const pp = G.p, g = ctx.createRadialGradient(pp.x, pp.y, 10, pp.x, pp.y, G.breathR);
+    g.addColorStop(0, 'rgba(255,230,140,0.55)'); g.addColorStop(1, 'rgba(255,90,30,0.08)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(pp.x, pp.y); ctx.arc(pp.x, pp.y, G.breathR, G.breathA - G.breathH, G.breathA + G.breathH); ctx.closePath(); ctx.fill();
+  }
+  if (G.ult && G.ult.kind === 'overdrive' && G.ult.t > 0) {
+    const R = CONFIG.ultimates.overdrive.auraRadius[G.ult.L - 1];
+    circle(G.p.x, G.p.y, R, `rgba(255,120,40,${0.06 + 0.03 * Math.sin(G.time * 12)})`, 'rgba(255,200,90,0.5)', 2);
+    circle(G.p.x, G.p.y, G.p.r + 8, null, '#ffe066', 3);
+  }
+  if (G.fiend) {
+    const f = G.fiend;
+    circle(f.x, f.y + 5, f.r, 'rgba(0,0,0,0.35)');
+    if (f.swing > 0) { ctx.fillStyle = 'rgba(255,120,40,0.3)'; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.arc(f.x, f.y, CONFIG.ultimates.fiend.meleeRange, f.swingA - 1, f.swingA + 1); ctx.closePath(); ctx.fill(); }
+    circle(f.x, f.y, f.r + 6 + Math.sin(G.time * 14) * 2, 'rgba(255,90,30,0.25)');
+    circle(f.x, f.y, f.r, '#c2401a', '#ffb347', 3);
+    ctx.fillStyle = '#3a1208';
+    ctx.beginPath(); ctx.moveTo(f.x - 16, f.y - 12); ctx.lineTo(f.x - 22, f.y - 34); ctx.lineTo(f.x - 6, f.y - 18); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(f.x + 16, f.y - 12); ctx.lineTo(f.x + 22, f.y - 34); ctx.lineTo(f.x + 6, f.y - 18); ctx.fill();
+    circle(f.x - 8, f.y - 4, 3.5, '#ffe066'); circle(f.x + 8, f.y - 4, 3.5, '#ffe066');
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(f.x - 26, f.y - f.r - 16, 52, 6);
+    ctx.fillStyle = '#ff8a3d'; ctx.fillRect(f.x - 26, f.y - f.r - 16, 52 * clamp(f.hp / f.maxHp, 0, 1), 6);
+    ctx.fillStyle = '#ffe2b8'; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center'; ctx.fillText(Math.ceil(f.t) + 's', f.x, f.y + f.r + 14);
+  }
   if (G.bones > 0) for (let i = 0; i < G.bones; i++) { const a = G.time * 2 + i / G.bones * Math.PI * 2; circle(G.p.x + Math.cos(a) * 26, G.p.y + Math.sin(a) * 26, 3, '#e8e2d0', '#8a8070', 1); }
   if (G.rel.pavise && mouse.left) { ctx.strokeStyle = G.paviseT > 0 ? 'rgba(255,207,90,0.35)' : '#ffcf5a'; ctx.lineWidth = 4; const h = G.rel.pavise.arc * Math.PI / 360;
     ctx.beginPath(); ctx.arc(G.p.x, G.p.y, G.p.r + 12, G.p.angle - h, G.p.angle + h); ctx.stroke(); }
@@ -2233,11 +2574,13 @@ function drawHUD() {
   // ability bar
   const silenced = G.wager && G.wager.id === 'silence' && G.waveActive;
   const FSc = CONFIG.flameStep.cooldown * G.m.cd * G.m.stepCdMult;
+  const U = G.ult;
   const abil = [
-    { key: 'LMB (hold)', name: G.primary === 'ray' ? 'Scorch Ray' : 'Firebolt', cd: 0, max: 0, locked: false },
-    { key: 'RMB / E', name: G.m.supernova ? 'Supernova' : 'Combust', cd: G.echoT > 0 ? 0 : p.cdCombust, max: CONFIG.combust.cooldown * G.m.cd * G.m.altCd, locked: silenced },
+    { key: 'LMB (hold)', name: ({ firebolt: 'Firebolt', ray: 'Scorch Ray', whip: 'Flame Whip' })[G.primary], cd: 0, max: 0, locked: false },
+    { key: 'RMB / E', name: G.m.supernova && G.alt === 'combust' ? 'Supernova' : ({ combust: 'Combust', breath: 'Breath', trap: 'Flame Trap' })[G.alt], cd: G.echoT > 0 ? 0 : p.cdCombust, max: altBaseCd() * G.m.cd * G.m.altCd, locked: silenced },
     { key: 'SPACE', name: 'Flame Step', cd: p.stepCharges > 0 ? 0 : p.cdStep, max: FSc, locked: silenced, charges: G.m.stepMax > 1 ? p.stepCharges : null },
   ];
+  if (U) abil.push({ key: 'R', name: U.t > 0 ? 'ACTIVE' : U.kind === 'fiend' ? 'Fire Fiend' : 'Overdrive', cd: U.t > 0 ? 0 : U.cd, max: CONFIG.ultimates.cooldown, locked: silenced });
   const sz = 66, gap = 14, total = abil.length * sz + (abil.length - 1) * gap;
   const x0 = W / 2 - total / 2, y0 = H - 44 - sz;
   if (!touch.on) abil.forEach((a, i) => {
@@ -2316,7 +2659,7 @@ function resume() {
   hideOverlay();
   state = 'playing';
   G.breather = CONFIG.waves.breather;
-  pressed.combust = pressed.step = false;
+  pressed.combust = pressed.step = pressed.ult = false;
   mouse.left = false;
 }
 
@@ -2361,7 +2704,7 @@ function rollUpgrades(n) {
 }
 
 function cardHtml(u, i, opts) {
-  if (u.kind === 'mutation') return `<div class="card pick t-mut" data-i="${i}"><span class="tag">✦ Mutation · ${u.spell === 'firebolt' ? 'Firebolt' : u.spell === 'ray' ? 'Scorching Ray' : 'Combust'} · ${i + 1}</span>
+  if (u.kind === 'mutation') return `<div class="card pick t-mut" data-i="${i}"><span class="tag">✦ Mutation · ${SPELL_NAMES[u.spell]} · ${i + 1}</span>
       <h3>${u.name}</h3><p>${u.desc}</p><small>One mutation per spell, per run</small></div>`;
   if (u.boon) return `<div class="card pick" style="border-color:#c9a227" data-i="${i}"><span class="tag" style="color:#ffe066">Boss Boon · ${i + 1}</span><h3>${u.name}</h3><p>${u.desc}</p></div>`;
   const ms = u.tag ? MASTERIES[u.tag] : null, cnt = u.tag ? (G.tags[u.tag] || 0) : 0;
@@ -2462,6 +2805,7 @@ function showShop(onDone) {
   const p = G.p;
   const wares = SHOP.map(it => {
     const price = shopPrice(it);
+    if (it.id === 'kindle' && !G.ult) return '';
     if (it.id === 'heal' && G.noHealDL) return `<div class="card" style="opacity:.5"><span class="tag">Ware</span><h3>${it.name}</h3><p>Your Runeblade Hilt refuses it.</p></div>`;
     return `<div class="card"><span class="tag">Ware</span><h3>${it.name}</h3><p>${it.desc}</p>
       <button class="btn buy" data-id="${it.id}" ${G.clout < price ? 'disabled' : ''}>Buy · ${price} ◆</button></div>`;
@@ -2481,7 +2825,7 @@ function showShop(onDone) {
   const vPrice = Math.round(VENDOR_MUTATION_COST * (1 - 0.05 * perk('favor')) * (1 + CONFIG.shopWaveScale * G.wave));
   const vo = !G.vendorMutBought && G.vendorOffer && !G.mutated[G.vendorOffer.mut.spell] ? G.vendorOffer.mut : null;
   const mutHtml = G.vendorMutBought ? '<div class="hint" style="margin-top:0">You already bought this run\'s mutation.</div>'
-    : vo ? `<div class="cards"><div class="card t-mut" style="width:300px"><span class="tag">✦ Mutation · ${({ firebolt: 'Firebolt', ray: 'Scorching Ray', combust: 'Combust' })[vo.spell]}</span><h3>${vo.name}</h3><p>${vo.desc}</p>
+    : vo ? `<div class="cards"><div class="card t-mut" style="width:300px"><span class="tag">✦ Mutation · ${SPELL_NAMES[vo.spell]}</span><h3>${vo.name}</h3><p>${vo.desc}</p>
         <button class="btn" id="buymut" ${G.clout < vPrice ? 'disabled' : ''}>Buy · ${vPrice} ◆</button></div></div>` : '<div class="hint" style="margin-top:0">No mutations left for your spells.</div>';
   showOverlay(`<div class="panel">
     <h2>The Wandering Merchant</h2>
@@ -2554,6 +2898,8 @@ function gameOver(kind) {
       <span style="background:#3a2a1e;border-radius:4px;height:12px;overflow:hidden"><span style="display:block;height:100%;width:${(v / srcs[0][1] * 100).toFixed(1)}%;background:#ff8a3d"></span></span>
       <span style="color:#ffe2b8;text-align:right">${fmtNum(v)} · ${Math.round(v / totalDmg * 100)}%</span></div>`).join('');
   if (kind === 'cleared' && !G.devUsed && (!SAVE.records.clear || G.time < SAVE.records.clear)) SAVE.records.clear = Math.round(G.time);
+  let newSpells = false;
+  if (kind === 'cleared' && !(SAVE.unlocks.whip && SAVE.unlocks.breath && SAVE.unlocks.trap)) { SAVE.unlocks.whip = SAVE.unlocks.breath = SAVE.unlocks.trap = true; newSpells = true; }
   SAVE.history.unshift({ t: Date.now(), r: kind, w: G.wave, s: Math.round(G.time), k: G.kills, g: G.gildedRun, p: G.primary,
     top: srcs.length ? cleanText(sourceLabel(srcs[0][0]), 24) : '' });
   SAVE.history = SAVE.history.slice(0, 20);
@@ -2573,6 +2919,8 @@ function gameOver(kind) {
       Gilded earned: <b class="gild">✦ ${G.gildedRun}</b> &nbsp;(banked: ✦ ${SAVE.gilded})<br>Time: <b>${mins}:${secs}</b></div>
       <div class="hint">Build: ${build}</div>
       ${masteryNames ? `<div class="hint" style="color:#ffcf8a">Masteries: ${masteryNames}</div>` : ''}
+      ${newSpells ? `<div class="hint" style="color:#ffcf5a;font-size:15px">New spells learned: Flame Whip, Dragon's Breath and Flame Trap. Equip them at the Grimoire Stand.</div>` : ''}
+      ${G.heartsRun ? `<div class="hint" style="color:#ff8a3d">Ashen Hearts found: ${G.heartsRun} (spend them on ultimates at the Mancer Altar)</div>` : ''}
       ${G.relicsFound.length ? `<div class="hint" style="color:#d9a8ff">Relics found: ${G.relicsFound.join(', ')}</div>` : ''}
       ${G.mutList.length ? `<div class="hint" style="color:#ffe066">Mutations: ${G.mutList.join(', ')}</div>` : ''}
       ${boonNames ? `<div class="hint" style="color:#ffe066">Boons: ${boonNames}</div>` : ''}
@@ -2629,7 +2977,8 @@ function showDevScreen(back) {
       <div class="bar"><b style="color:#d9b98c">Quick</b>
         <button class="btn small alt" data-q="gild">+50 Gilded</button>
         <button class="btn small alt" data-q="relics">All relics max</button>
-        <button class="btn small alt" data-q="ray">Unlock Ray</button>
+        <button class="btn small alt" data-q="ray">Unlock all spells</button>
+        <button class="btn small alt" data-q="heart">+1 Ashen Heart</button>
         <span>Start a test run at wave <input class="txt" id="dvw" type="number" min="1" max="50" value="10" style="width:56px"></span><button class="btn small" data-q="wave">Go</button>
         <button class="btn small alt" id="dvx">Copy changes as text</button></div>
       <textarea id="dvt" style="display:none;width:100%;height:80px;box-sizing:border-box" spellcheck="false"></textarea>
@@ -2660,7 +3009,8 @@ function showDevScreen(back) {
       const q = b.dataset.q;
       if (q === 'gild') { SAVE.gilded += 50; writeSave(); b.textContent = '✦ ' + SAVE.gilded; return; }
       if (q === 'relics') { for (const r of RELICS) SAVE.relics[r.id] = CONFIG.relicCopies[2]; writeSave(); b.textContent = 'Done'; return; }
-      if (q === 'ray') { SAVE.unlocks.ray = true; writeSave(); b.textContent = 'Done'; return; }
+      if (q === 'ray') { for (const k of ['ray', 'whip', 'breath', 'trap']) SAVE.unlocks[k] = true; writeSave(); b.textContent = 'Done'; return; }
+      if (q === 'heart') { SAVE.hearts++; writeSave(); b.textContent = '🔥 ' + SAVE.hearts + ' Hearts'; return; }
       if (q === 'wave') {
         const n = clamp(Math.floor(Number($('dvw').value) || 1), 1, CONFIG.waves.total);
         startRun(); G.devUsed = true; G.wave = n - 1; G.breather = 1; G.clout += 40 * (n - 1);
@@ -2691,7 +3041,7 @@ function showTitle() {
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.9</div>
+      <div class="sub">Pyromancer · Playtest v0.10</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>
@@ -2699,6 +3049,7 @@ function showTitle() {
         <b>Left click (hold)</b><span>Firebolt: applies Burn stacks</span>
         <b>Right click / E</b><span>Combust: detonates Burn; kills spread it</span>
         <b>Space</b><span>Flame Step: dash, invulnerable, fire trail</span>
+        <b>R / F</b><span>Ultimate (unlocked after clearing wave 50)</span>
         <b>T</b><span>Toggle aim assist (great on a trackpad)</span>
         <b>Touch</b><span>Left thumb moves, right thumb aims and fires, buttons for Combust/Step (play sideways)</span>
         <b>P / Esc</b><span>Pause</span>
@@ -2727,6 +3078,7 @@ const TB = {
   combust: { x: W - 110, y: H - 250, r: 44, label: 'Combust' },
   step:    { x: W - 240, y: H - 120, r: 42, label: 'Step' },
   use:     { x: W - 150, y: H - 170, r: 52, label: 'Use' },
+  ult:     { x: W - 255, y: H - 265, r: 38, label: 'Ult' },
 };
 function hitBtn(b, c) { return Math.hypot(c.x - b.x, c.y - b.y) < b.r + 14; }
 function toCanvas(t) { const r = canvas.getBoundingClientRect(); return { x: (t.clientX - r.left) / r.width * W, y: (t.clientY - r.top) / r.height * H }; }
@@ -2751,6 +3103,7 @@ function touchStart(id, c) {
   if (hitBtn(TB.pause, c)) { togglePause(); return; }
   if (hitBtn(TB.combust, c)) { pressed.combust = true; touch.flash.combust = 0.2; return; }
   if (hitBtn(TB.step, c)) { pressed.step = true; touch.flash.step = 0.2; return; }
+  if (G && G.ult && hitBtn(TB.ult, c)) { pressed.ult = true; touch.flash.ult = 0.2; return; }
   if (c.x < W / 2 && touch.move.id === null) Object.assign(touch.move, { id, ox: c.x, oy: c.y, x: c.x, y: c.y, vx: 0, vy: 0 });
   else if (touch.aim.id === null) Object.assign(touch.aim, { id, ox: c.x, oy: c.y, x: c.x, y: c.y, ax: 0, ay: 0, mag: 0 });
 }
@@ -2819,8 +3172,9 @@ function drawTouchUI(dt) {
     const p = G.p, m = G.m, silenced = G.wager && G.wager.id === 'silence' && G.waveActive;
     drawStick(touch.move, 'rgba(255,140,60,0.45)');
     drawStick(touch.aim, mouse.left ? 'rgba(255,200,90,0.6)' : 'rgba(255,200,90,0.3)');
-    const cMax = CONFIG.combust.cooldown * m.cd * m.altCd, sMax = CONFIG.flameStep.cooldown * m.cd * m.stepCdMult;
-    drawTouchBtn(TB.combust, 'Combust', p.cdCombust <= 0 && !silenced, p.cdCombust > 0 ? clamp(p.cdCombust / cMax, 0, 1) : 0, 'combust');
+    const cMax = altBaseCd() * m.cd * m.altCd, sMax = CONFIG.flameStep.cooldown * m.cd * m.stepCdMult;
+    if (G.ult) drawTouchBtn(TB.ult, G.ult.t > 0 ? 'ACTIVE' : 'Ult', G.ult.cd <= 0 && G.ult.t <= 0 && !silenced, G.ult.t > 0 ? 0 : clamp(G.ult.cd / CONFIG.ultimates.cooldown, 0, 1), 'ult');
+    drawTouchBtn(TB.combust, ({ combust: 'Combust', breath: 'Breath', trap: 'Trap' })[G.alt], p.cdCombust <= 0 && !silenced, p.cdCombust > 0 ? clamp(p.cdCombust / cMax, 0, 1) : 0, 'combust');
     drawTouchBtn(TB.step, 'Step', p.stepCharges > 0 && !silenced, p.stepCharges > 0 ? 0 : clamp(p.cdStep / sMax, 0, 1), 'step', m.stepMax > 1 ? `${p.stepCharges}/${m.stepMax}` : '');
     circle(TB.pause.x, TB.pause.y, TB.pause.r, 'rgba(20,14,10,0.6)', '#6b4a2b', 2);
     ctx.fillStyle = '#ffe2b8'; ctx.fillRect(TB.pause.x - 7, TB.pause.y - 9, 5, 18); ctx.fillRect(TB.pause.x + 2, TB.pause.y - 9, 5, 18);
@@ -3104,8 +3458,19 @@ function showAltar() {
         <p>Slow, freeze, shatter. The ice is still forming.</p><small>Coming soon</small></div>
     </div>
     <h4>Loadout</h4>
-    <div class="sub">Primary: ${SAVE.loadout.primary === 'ray' ? 'Scorching Ray' : 'Firebolt'} · Power: Combust · Movement: Flame Step</div>
-    <div class="hint">Swap your primary at the Grimoire Stand. Power and movement alternatives, and equipment, come later.</div>
+    <div class="sub">Primary: ${SPELL_NAMES[SAVE.loadout.primary]} · Power: ${SPELL_NAMES[SAVE.loadout.alt]} · Movement: Flame Step</div>
+    <div class="hint">Swap spells at the Grimoire Stand. Movement alternatives and equipment come later.</div>
+    <h4>Ultimate <span>(R or F · ${SAVE.hearts} Ashen Heart${SAVE.hearts === 1 ? '' : 's'} · ✦ ${SAVE.gilded})</span></h4>
+    <div class="cards">${ULTIMATES.map(u => {
+      const L = SAVE.ult[u.id], on = SAVE.ult.eq === u.id, c = CONFIG.ultimates.costs[L];
+      const can = c && SAVE.hearts >= c.hearts && SAVE.gilded >= c.gilded;
+      return `<div class="card ${on ? 't-mut' : ''}" style="width:330px"><span class="tag">${L ? 'Level ' + L + ' / 3' : 'Locked'}</span><h3>${u.name}</h3>
+        <p>${u.desc(Math.max(1, L))}</p>
+        <small>${ULT_LEVEL_NOTES[u.id].map((t, i) => `<span style="color:${i < L ? '#ffcf5a' : '#7d6a52'}">Lv${i + 1}: ${t}</span>`).join('<br>')}</small>
+        <div style="margin-top:8px">${c ? `<button class="btn small ult-up" data-id="${u.id}" ${can ? '' : 'disabled'}>${L ? 'Level up' : 'Unlock'} · ${c.hearts} Heart${c.hearts > 1 ? 's' : ''} + ✦ ${c.gilded}</button>` : '<small style="color:#ffcf5a">Max level</small>'}
+        ${L ? `<button class="btn small ${on ? 'alt' : ''} ult-eq" data-id="${u.id}">${on ? 'Unequip' : 'Equip'}</button>` : ''}</div></div>`;
+    }).join('')}</div>
+    ${SAVE.hearts || ULTIMATES.some(u => SAVE.ult[u.id]) ? '' : '<div class="hint" style="margin-top:0">Ashen Hearts drop from the wave-50 boss, one per kill.</div>'}
     <h4>Relics <span>(${SAVE.equipped.length}/${relicSlots()} slots · buy more at the Gilded Vendor)</span></h4>
     ${RELICS.some(r => SAVE.relics[r.id] > 0) ? `<div class="cards">${RELICS.filter(r => SAVE.relics[r.id] > 0).map(r => {
       const L = relicLevel(r.id), on = SAVE.equipped.includes(r.id), c = SAVE.relics[r.id], next = CONFIG.relicCopies[L] || null;
@@ -3115,6 +3480,14 @@ function showAltar() {
         <div style="margin-top:6px"><button class="btn small ${on ? 'alt' : ''} relic-eq" data-id="${r.id}" ${!on && SAVE.equipped.length >= relicSlots() ? 'disabled' : ''}>${on ? 'Unequip' : 'Equip'}</button></div></div>`;
     }).join('')}</div>` : '<div class="hint" style="margin-top:0">No relics yet. Bosses drop them: your first kill of each boss is guaranteed.</div>'}
     <div><button class="btn big alt" id="close">Close (Esc)</button></div></div>`);
+  overlayEl.querySelectorAll('.ult-up').forEach(b => b.onclick = () => {
+    const id = b.dataset.id, c = CONFIG.ultimates.costs[SAVE.ult[id]];
+    if (!c || SAVE.hearts < c.hearts || SAVE.gilded < c.gilded) return;
+    SAVE.hearts -= c.hearts; SAVE.gilded -= c.gilded; SAVE.ult[id]++;
+    if (!SAVE.ult.eq) SAVE.ult.eq = id;
+    writeSave(); showAltar();
+  });
+  overlayEl.querySelectorAll('.ult-eq').forEach(b => b.onclick = () => { const id = b.dataset.id; SAVE.ult.eq = SAVE.ult.eq === id ? null : id; writeSave(); showAltar(); });
   overlayEl.querySelectorAll('.relic-eq').forEach(b => {
     b.onclick = () => {
       const id = b.dataset.id, i = SAVE.equipped.indexOf(id);
@@ -3126,11 +3499,15 @@ function showAltar() {
 }
 
 function showGrimoire() {
-  const eq = SAVE.loadout.primary, un = SAVE.unlocks.ray, cost = CONFIG.ray.unlockCost;
+  const eq = SAVE.loadout.primary, ea = SAVE.loadout.alt, un = SAVE.unlocks.ray, cost = CONFIG.ray.unlockCost;
   const btn = (id) => eq === id ? '<small style="color:#ffcf8a">✔ Equipped</small>'
     : (id === 'ray' && !un) ? `<button class="btn" id="unlock" ${SAVE.gilded < cost ? 'disabled' : ''}>Unlock · ✦ ${cost}</button>`
+    : (id === 'whip' && !SAVE.unlocks.whip) ? '<small style="color:#8f7a60">Clear wave 50 to learn</small>'
     : `<button class="btn equip" data-id="${id}">Equip</button>`;
-  towerMenu(`<div class="panel" style="max-width:700px">
+  const abtn = (id) => ea === id ? '<small style="color:#ffcf8a">✔ Equipped</small>'
+    : (id !== 'combust' && !SAVE.unlocks[id]) ? '<small style="color:#8f7a60">Clear wave 50 to learn</small>'
+    : `<button class="btn equipalt" data-id="${id}">Equip</button>`;
+  towerMenu(`<div class="panel" style="max-width:900px">
     <h2>The Grimoire Stand</h2>
     <div class="clout gild">✦ ${SAVE.gilded} Gilded</div>
     <h4>Pyromancer · Primary spell</h4>
@@ -3139,12 +3516,24 @@ function showGrimoire() {
         <p>Hold to spray fast bolts. Each hit adds Burn. Kite and spray.</p>${btn('firebolt')}</div>
       <div class="card pyro" style="width:260px"><span class="tag">Primary</span><h3>Scorching Ray</h3>
         <p>Hold to channel a beam that hits everything in a line. Burn stacks faster the longer it stays on a target. You move 30% slower while channeling. Plant and melt.</p>${btn('ray')}</div>
+      <div class="card pyro" style="width:260px"><span class="tag">Primary</span><h3>Flame Whip</h3>
+        <p>Hold to crack a fiery whip in a wide arc in front of you. Hits everything it touches. Short reach, big crowds. Get close and sweep.</p>${btn('whip')}</div>
+    </div>
+    <h4>Pyromancer · Power spell</h4>
+    <div class="cards">
+      <div class="card pyro" style="width:260px"><span class="tag">Power</span><h3>Combust</h3>
+        <p>Throw an orb that detonates every Burn stack it catches. Kills spread the fire.</p>${abtn('combust')}</div>
+      <div class="card pyro" style="width:260px"><span class="tag">Power</span><h3>Dragon's Breath</h3>
+        <p>Breathe a cone of fire for ${CONFIG.breath.duration}s, steering with your aim. Shreds and stacks Burn on everything in front of you. You move slower while breathing.</p>${abtn('breath')}</div>
+      <div class="card pyro" style="width:260px"><span class="tag">Power</span><h3>Flame Trap</h3>
+        <p>Toss a trap at your cursor. It arms after ${CONFIG.trap.armTime}s and erupts when an enemy steps close. Up to ${CONFIG.trap.maxTraps} at once. Plan the battlefield.</p>${abtn('trap')}</div>
     </div>
     <div class="hint">Firebolt upgrades power the Ray too: Searing adds stacks, Twin Bolts widens the beam, Rapid Fire / Hot Hands / Focused Flame add damage. Piercing Flame won't be offered (it already pierces).</div>
     <div><button class="btn big alt" id="close">Close (Esc)</button></div></div>`);
   const ub = document.getElementById('unlock');
   if (ub) ub.onclick = () => { if (SAVE.gilded < cost) return; SAVE.gilded -= cost; SAVE.unlocks.ray = true; SAVE.loadout.primary = 'ray'; writeSave(); towerToast('Scorching Ray learned and equipped!'); showGrimoire(); };
   overlayEl.querySelectorAll('.equip').forEach(b => { b.onclick = () => { SAVE.loadout.primary = b.dataset.id; writeSave(); showGrimoire(); }; });
+  overlayEl.querySelectorAll('.equipalt').forEach(b => { b.onclick = () => { SAVE.loadout.alt = b.dataset.id; writeSave(); showGrimoire(); }; });
   document.getElementById('close').onclick = closeTowerMenu;
 }
 

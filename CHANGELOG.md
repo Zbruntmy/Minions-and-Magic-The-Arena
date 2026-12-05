@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.10: Ultimates and new spells (Phase 4)
+- Ultimates on R or F (Ult button on touch). 90s recharge, runs start half charged, kills shave 0.5s off (bosses 5s). Unlock and level them at the Mancer Altar.
+  - Overdrive: your attack fires extra primary spells at once and a burning aura scorches everything around you. Lv1 primary + 1 more for 6s, Lv2 all three for 8s, Lv3 10s, wider aura, borrowed spells +50%. Borrowed spells also get +10% per Barrage card.
+  - Fire Fiend: summon a fiend at your cursor. Every enemy goes after it, it claws and burns them, then explodes. If you would die while it's up, it dies instead and you keep 20% HP. Lv2 hurls firebolts and lasts longer, Lv3 taunts bosses and blasts much harder.
+- Ashen Hearts: new item, 1 per wave-50 boss kill. Unlock costs 1 Heart + 20 Gilded, level 2 costs 2 + 40, level 3 costs 3 + 60.
+- New merchant ware, Ember Kindling: spend clout to charge your ultimate by 30s (only shows with an ultimate equipped).
+- Three new spells, learned by clearing wave 50 (saves that already cleared get them right away). Equip them at the Grimoire Stand.
+  - Flame Whip (primary): cracks a wide fiery arc in front of you. Cards: Long Lash, Wide Crack, Snap, Backlash. Mutations: Scourge, Searing Lash.
+  - Dragon's Breath (power): breathe a steerable fire cone for 1.8s. Cards: Wyrm Lungs, Wide Maw, Scalding Breath, Smoldering Air. Mutations: Dragon's Roar, Wyrmfire (boss only).
+  - Flame Trap (power): throw traps that arm and erupt when enemies step close, up to 3 at once. Cards: Trapper, Wide Snare, Packed Cinders, Chain Reaction. Mutations: Cluster Mines, Tar Pit.
+- The Blight-Censer now works with every power spell, not just Combust.
+- Dev screen: new quick buttons for +1 Ashen Heart and unlocking all spells.
+- The Death Knight's IMMUNE text no longer piles up.
+
 ## v0.9: Dev screen
 - New Dev screen, on the title screen and the pause menu. Every number in CONFIG and every relic level value can be edited live, with search and a "changed only" filter. Changed values glow gold and show what they were.
 - Edits persist in their own browser slot (not your save). One button restores every default; each row has its own reset.
