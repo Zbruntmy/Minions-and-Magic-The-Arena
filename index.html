@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.6</title>
+<title>M&amp;M Arena — Playtest v0.7</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -65,7 +65,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.6
+   M&M ARENA — Playtest v0.7
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -142,15 +142,30 @@ const CONFIG = {
     splitling: { hp: 14, speed: 110, radius: 9, damage: 7, clout: 1, color: '#c99a6a' },
     volatile: { hp: 20, speed: 95, radius: 12, damage: 10, clout: 3, color: '#e0503a',
                 fuse: 0.6, blastRadius: 90, blastToPlayer: 25, blastToEnemies: 30 },   // explodes on death: hurts you AND them
+    armored: { hp: 45, speed: 50, radius: 15, damage: 14, clout: 3, color: '#6e6e78',
+               armor: 5 },        // every hit loses this much damage (min 20% gets through). Big hits shrug it off.
+    ranger:  { hp: 20, speed: 95, radius: 11, damage: 8, clout: 2, color: '#3fa58f',
+               range: 250, fireEvery: 1.8, projSpeed: 300 },   // circles you once in range and leads its shots
+    jumper:  { hp: 24, speed: 120, radius: 11, damage: 16, clout: 2, color: '#9acd32',
+               leapRange: 230, windup: 0.8, leapTime: 0.4, landRadius: 42, rest: 1.2 },   // stops, telegraphs, leaps at you
+    shieldbearer: { hp: 90, speed: 45, radius: 18, damage: 18, clout: 5, color: '#8a8f99',
+               turn: 1.2, blockArc: 1.0, blockMult: 0.15, aimTime: 0.7, chargeDist: 240, chargeSpeed: 650, stun: 1.0, chargeCd: 2.5 },
+               // front shield blocks 85%. Aims, charges, then is stunned and open. Teaches you the Ember Knight.
   },
+  armorPerWave: 0.02,        // armor grows 2% per wave
+  armorFloor: 0.2,           // armor can never block more than 80% of a hit
+  armorContinuousTicks: 2,   // Burn, fire zones and beams count as this many hits per second against armor
+  casterLeadFrom: 10, casterLeadChance: 0.5,   // from this wave, half of Casters aim where you're going
+  empoweredFrom: 12,         // from this wave, random elites roll a modifier (Warded, Hasted, Volatile, Regenerating)
+  eliteLateFrom: 25, eliteLateChance: 0.04,
 
   bosses: {
     colossus: {
       name: 'The Bone Colossus', radius: 40, damage: 25, clout: 50, color: '#a8a08c',
       tiers: {   // wave: stats. charges = how many charges he chains together
         10: { hp: 1400, speed: 60, charges: 1, burst: 16, gilded: 3 },
-        30: { hp: 6500, speed: 72, charges: 2, burst: 20, gilded: 5 },
-        50: { hp: 18000, speed: 84, charges: 3, burst: 24, gilded: 8 },
+        30: { hp: 6500, speed: 72, charges: 2, burst: 20, gilded: 5, summon: 'armored' },
+        50: { hp: 18000, speed: 84, charges: 3, burst: 24, gilded: 8, summon: 'empowered', doubleBurst: true },
       },
     },
     knight: {
@@ -159,7 +174,8 @@ const CONFIG = {
       blockMult: 0.15,      // blocked hits deal 15% damage (Burn ticks always get through)
       tiers: {   // retreatAt = HP fraction where he flees instead of dying (0 = fights to the death)
         20: { hp: 2600, speed: 150, turn: 1.4, volley: 3, volleyCd: 3.0, slashCd: 1.6, dashCd: 4.0, trail: false, retreatAt: 0.25, gilded: 4 },
-        40: { hp: 10000, speed: 175, turn: 1.8, volley: 5, volleyCd: 2.4, slashCd: 1.3, dashCd: 3.2, trail: true,  retreatAt: 0,    gilded: 7 },
+        40: { hp: 10000, speed: 175, turn: 1.8, volley: 5, volleyCd: 2.4, slashCd: 1.3, dashCd: 3.2, trail: true,  retreatAt: 0,    gilded: 7,
+              chainDash: 2, armor: 8 },   // two dashes back to back, the second ends in a slash
       },
     },
   },
@@ -535,12 +551,16 @@ function buildWave(n) {
   if (n >= 7) pool.push(['mender', n < 30 ? 1.2 : 2.2]);
   if (n >= 9) pool.push(['splitter', 1.5]);
   if (n >= 12) pool.push(['volatile', n < 30 ? 0.6 : 1.3]);
+  if (n >= 5) pool.push(['ranger', 1.6]);
+  if (n >= 6) pool.push(['armored', n < 20 ? 1.2 : 2]);
+  if (n >= 8) pool.push(['jumper', 1.4]);
+  if (n >= 11) pool.push(['shieldbearer', n < 25 ? 0.6 : 1]);
   const total = pool.reduce((s, x) => s + x[1], 0);
   const q = [];
   for (let i = 0; i < count; i++) {
     let r = Math.random() * total, pick = 'fodder';
     for (const [t, w] of pool) { r -= w; if (r <= 0) { pick = t; break; } }
-    const elite = n >= WV.eliteFromWave && Math.random() < WV.eliteChance;
+    const elite = n >= WV.eliteFromWave && Math.random() < (n >= CONFIG.eliteLateFrom ? CONFIG.eliteLateChance : WV.eliteChance);
     q.push({ type: pick, elite });
   }
   return q;
@@ -607,11 +627,11 @@ function spawnEnemy(item, at) {
     const B = CONFIG.bosses[item.boss];
     const tier = B.tiers[G.wave] || B.tiers[Object.keys(B.tiers)[0]];
     if (item.boss === 'knight') { x = W / 2; y = M + 60; }
-    e = { type: 'boss', kind: item.boss, def: B, tier, x, y, r: B.radius, hp: tier.hp, maxHp: tier.hp,
+    e = { type: 'boss', kind: item.boss, def: B, tier, x, y, r: B.radius, hp: tier.hp, maxHp: tier.hp, armor: tier.armor || 0,
           spd: tier.speed, dmg: B.damage, clout: B.clout, burn: 0, burnT: 0, zoneT: 0, flash: 0,
           shield: 0, maxShield: 0, shieldT: 0, elite: false, dead: false, lastStacks: 0, blockTxtT: 0 };
     if (item.boss === 'colossus') e.ai = { state: 'walk', burst: 2.5, summon: 6, charge: 5, t: 0, dx: 0, dy: 0, chainLeft: 0 };
-    else e.ai = { state: 'stalk', t: 0, facing: Math.PI / 2, slashCd: 1.5, dashCd: 3, volleyCd: 2.5, dx: 0, dy: 0, lastHaz: null };
+    else e.ai = { state: 'stalk', t: 0, facing: Math.PI / 2, slashCd: 1.5, dashCd: 3, volleyCd: 2.5, dx: 0, dy: 0, lastHaz: null, dashesLeft: 0 };
   } else {
     const def = CONFIG.enemies[item.type];
     const hpMult = hpMultFor(G.wave);
@@ -622,7 +642,18 @@ function spawnEnemy(item, at) {
     e = { type: item.type, def, x, y, r: def.radius * (el ? 1.35 : 1), hp, maxHp: hp,
           spd: def.speed * rand(0.9, 1.1), dmg: def.damage * dmgMult * (el ? 1.5 : 1), clout: def.clout * (el ? 5 : 1),
           burn: 0, burnT: 0, zoneT: 0, flash: 0, fireT: rand(1, 2), elite: el, bounty: !!item.bounty, dead: false, lastStacks: 0,
-          shield: sh, maxShield: sh, shieldT: 0, shieldRate: (def.shieldRegen || 0) * hpMult };
+          shield: sh, maxShield: sh, shieldT: 0, shieldRate: (def.shieldRegen || 0) * hpMult,
+          armor: (def.armor || 0) * (1 + CONFIG.armorPerWave * (G.wave - 1)) * (el ? 1.5 : 1) };
+    if (item.type === 'caster' && G.wave >= CONFIG.casterLeadFrom && Math.random() < CONFIG.casterLeadChance) e.lead = true;
+    if (item.type === 'ranger') { e.lead = true; e.orbit = Math.random() < 0.5 ? 1 : -1; }
+    if (item.type === 'jumper') e.ai = { state: 'approach', t: 0, cd: rand(0.5, 1.5) };
+    if (item.type === 'shieldbearer') e.ai = { state: 'advance', t: 0, cd: 1.5, facing: 0, dx: 0, dy: 0 };
+    const mod = item.mod || (el && !item.bounty && G.wave >= CONFIG.empoweredFrom ? pickOne(['warded', 'hasted', 'volatile', 'regen']) : null);
+    if (mod) {
+      e.mod = mod;
+      if (mod === 'warded') { e.maxShield = e.shield = e.maxHp * 0.4; e.shieldRate = e.maxShield / 1.5; e.shieldDelay = CONFIG.enemies.warded.shieldDelay; }
+      if (mod === 'hasted') e.spd *= 1.5;
+    }
   }
   G.enemies.push(e);
   return e;
@@ -649,12 +680,13 @@ function addBurn(e, n) {
 }
 
 function knightBlocks(e, from) {
-  if (e.kind !== 'knight' || !from) return false;
+  if (!from || (e.kind !== 'knight' && e.type !== 'shieldbearer')) return false;
   const st = e.ai.state;
-  if (st === 'recover' || st === 'retreat') return false;
+  if (st === 'recover' || st === 'retreat' || st === 'stunned') return false;
   const a = Math.atan2(from.y - e.y, from.x - e.x);
   return Math.abs(angDiff(a, e.ai.facing)) < e.def.blockArc;
 }
+const CONTINUOUS = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool', 'secondsun']);
 
 function damageEnemy(e, dmg, src, from) {
   if (e.dead) return;
@@ -669,9 +701,15 @@ function damageEnemy(e, dmg, src, from) {
     if (G.momentumT > 0) dmg *= 1.3;
     if (m.molten && src === 'bolt') { if (e.shield > 0) dmg *= 2.5; else if (e.elite || e.type === 'boss') dmg *= 1.25; }
   }
+  if (e.armor > 0 && src !== 'dev' && !(m.molten && src === 'bolt')) {
+    const before = dmg;
+    const cut = CONTINUOUS.has(src) ? e.armor * CONFIG.armorContinuousTicks * G.lastDt : e.armor;
+    dmg = Math.max(dmg * CONFIG.armorFloor, dmg - cut);
+    if (dmg < before * 0.6) e.armorPing = 0.12;
+  }
   if (src !== 'dev' && dmg > 0) G.dmgBy[src] = (G.dmgBy[src] || 0) + dmg;
   if (e.maxShield > 0) {
-    e.shieldT = e.def.shieldDelay;
+    e.shieldT = e.shieldDelay || e.def.shieldDelay;
     if (e.shield > 0) {
       const s = Math.min(e.shield, dmg);
       e.shield -= s; dmg -= s;
@@ -719,7 +757,7 @@ function killEnemy(e, src) {
       if (e.burn > 0) { c.burn = Math.ceil(e.burn / 2); c.burnT = CONFIG.burn.duration; }
     }
   }
-  if (e.type === 'volatile') G.fuses.push({ x: e.x, y: e.y, t: e.def.fuse, max: e.def.fuse, def: e.def, mult: hpMultFor(G.wave) });
+  if (e.type === 'volatile' || e.mod === 'volatile') { const vd = CONFIG.enemies.volatile; G.fuses.push({ x: e.x, y: e.y, t: vd.fuse, max: vd.fuse, def: vd, mult: hpMultFor(G.wave) * (e.mod ? 1.5 : 1) }); }
   if (e.type === 'boss') {
     G.shake = 18;
     dropGilded(e.x, e.y, e.tier.gilded);
@@ -992,8 +1030,20 @@ function colossusAI(e, dt) {
       const n = T.burst + (enraged ? 6 : 0), off = rand(0, Math.PI * 2);
       for (let i = 0; i < n; i++) shootAngle(e, off + i / n * Math.PI * 2, 210, 15 * (1 + CONFIG.waves.dmgPerWave * (G.wave - 1)), 8);
       a.burst = enraged ? 2.2 : 3.2;
+      if (T.doubleBurst) { a.burst2 = 0.45; a.burstOff = off + Math.PI / n; a.burstN = n; }
     }
-    if (a.summon <= 0) { for (let i = 0; i < 3; i++) spawnEnemy({ type: 'fodder' }, e); a.summon = 8; }
+    if (a.burst2 > 0) {
+      a.burst2 -= dt;
+      if (a.burst2 <= 0) for (let i = 0; i < a.burstN; i++) shootAngle(e, a.burstOff + i / a.burstN * Math.PI * 2, 190, 15 * (1 + CONFIG.waves.dmgPerWave * (G.wave - 1)), 8);
+    }
+    if (a.summon <= 0) {
+      if (T.summon === 'armored') for (let i = 0; i < 3; i++) spawnEnemy({ type: 'armored' }, e);
+      else if (T.summon === 'empowered') {
+        for (let i = 0; i < 3; i++) spawnEnemy({ type: pickOne(['fodder', 'brute', 'runner']), elite: true, mod: pickOne(['warded', 'hasted', 'volatile', 'regen']) }, e);
+        for (let i = 0; i < 3; i++) spawnEnemy({ type: 'mender' }, e);
+      } else for (let i = 0; i < 3; i++) spawnEnemy({ type: 'fodder' }, e);
+      a.summon = T.summon === 'empowered' ? 10 : 8;
+    }
     if (a.charge <= 0) { aim(); a.state = 'tele'; a.t = 0.8; a.chainLeft = T.charges; }
   } else if (a.state === 'tele') {
     a.t -= dt;
@@ -1027,7 +1077,7 @@ function knightAI(e, dt) {
       if (dist > 100) moveToward(e, p.x, p.y, e.spd, dt);
       else if (dist < 65) moveToward(e, p.x, p.y, -e.spd * 0.6, dt);
       if (dist < 130 && a.slashCd <= 0) { a.state = 'windSlash'; a.t = 0.45; }
-      else if (dist > 200 && a.dashCd <= 0) { a.state = 'windDash'; a.t = 0.6; a.dx = dx / dist; a.dy = dy / dist; a.facing = toP; }
+      else if (dist > 200 && a.dashCd <= 0) { a.state = 'windDash'; a.t = 0.6; a.dx = dx / dist; a.dy = dy / dist; a.facing = toP; a.dashesLeft = T.chainDash || 1; }
       else if (a.volleyCd <= 0) {
         const n = T.volley;
         for (let i = 0; i < n; i++) shootAngle(e, a.facing + (i - (n - 1) / 2) * 0.2, 300, 12, 7);
@@ -1054,12 +1104,74 @@ function knightAI(e, dt) {
         G.hazards.push(a.lastHaz);
       }
       a.t -= dt;
-      if (a.t <= 0) { a.state = 'recover'; a.t = 1.0; a.dashCd = T.dashCd; }
+      if (a.t <= 0) {
+        a.dashesLeft--;
+        if (a.dashesLeft > 0) { a.state = 'windDash'; a.t = 0.35; a.dx = dx / dist; a.dy = dy / dist; a.facing = toP; }
+        else {
+          if ((T.chainDash || 1) > 1) {   // chain finisher: slash at the end of the last dash
+            if (dist < e.r + p.r + 80 && Math.abs(angDiff(toP, a.facing)) < 1.3) hurtPlayer(e.dmg);
+            G.slashes.push({ x: e.x, y: e.y, a: a.facing, life: 0.25, max: 0.25 });
+          }
+          a.state = 'recover'; a.t = 1.0; a.dashCd = T.dashCd;
+        }
+      }
       break;
     case 'recover':
       a.t -= dt;
       if (a.t <= 0) a.state = 'stalk';
       break;
+  }
+}
+
+function leadPoint(from, speed) {
+  const p = G.p, d = Math.sqrt(d2(from, p)), t = d / speed, M = CONFIG.arena.margin;
+  return { x: clamp(p.x + (p.vx || 0) * t * 0.9, M, W - M), y: clamp(p.y + (p.vy || 0) * t * 0.9, M, H - M) };
+}
+
+function jumperAI(e, dt) {
+  const p = G.p, a = e.ai, D = e.def, dist = Math.sqrt(d2(e, p));
+  a.cd -= dt;
+  if (a.state === 'approach') {
+    moveToward(e, p.x, p.y, e.spd, dt);
+    if (dist < D.leapRange && a.cd <= 0) { a.state = 'windup'; a.t = D.windup; const t = leadPoint(e, D.leapRange / D.leapTime * 1.6); a.tx = t.x; a.ty = t.y; }
+  } else if (a.state === 'windup') {
+    a.t -= dt;
+    if (a.t <= 0) { a.state = 'leap'; a.t = D.leapTime; a.fx = e.x; a.fy = e.y; }
+  } else if (a.state === 'leap') {
+    a.t -= dt;
+    const k = 1 - Math.max(0, a.t) / D.leapTime;
+    e.x = a.fx + (a.tx - a.fx) * k; e.y = a.fy + (a.ty - a.fy) * k;
+    if (a.t <= 0) {
+      if (d2({ x: a.tx, y: a.ty }, p) < (D.landRadius + p.r) ** 2) hurtPlayer(e.dmg);
+      burst(a.tx, a.ty, 12, '#c9e07a', 160);
+      a.state = 'rest'; a.t = D.rest; a.cd = 2;
+    }
+  } else if (a.state === 'rest') {
+    moveToward(e, p.x, p.y, e.spd * 0.3, dt);
+    a.t -= dt; if (a.t <= 0) a.state = 'approach';
+  }
+}
+
+function shieldbearerAI(e, dt) {
+  const p = G.p, a = e.ai, D = e.def;
+  e.blockTxtT = (e.blockTxtT || 0) - dt;
+  const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy) || 1, toP = Math.atan2(dy, dx);
+  const turn = (rate) => { const d = angDiff(toP, a.facing), mx = rate * dt; a.facing += clamp(d, -mx, mx); };
+  a.cd -= dt;
+  if (a.state === 'advance') {
+    turn(D.turn);
+    e.x += Math.cos(a.facing) * e.spd * dt; e.y += Math.sin(a.facing) * e.spd * dt;
+    if (dist < 320 && a.cd <= 0) { a.state = 'aim'; a.t = D.aimTime; }
+  } else if (a.state === 'aim') {
+    turn(D.turn * 0.6);
+    a.t -= dt;
+    if (a.t <= 0) { a.state = 'charge'; a.t = D.chargeDist / D.chargeSpeed; a.dx = Math.cos(a.facing); a.dy = Math.sin(a.facing); }
+  } else if (a.state === 'charge') {
+    e.x += a.dx * D.chargeSpeed * dt; e.y += a.dy * D.chargeSpeed * dt;
+    a.t -= dt;
+    if (a.t <= 0) { a.state = 'stunned'; a.t = D.stun; }
+  } else if (a.state === 'stunned') {
+    a.t -= dt; if (a.t <= 0) { a.state = 'advance'; a.cd = D.chargeCd; }
   }
 }
 
@@ -1093,6 +1205,7 @@ function addText(x, y, txt, color, size) {
 
 /* ---------- update ---------- */
 function update(dt) {
+  G.lastDt = dt;
   const p = G.p, m = G.m, P = CONFIG.player, FS = CONFIG.flameStep, F = CONFIG.firebolt, M = CONFIG.arena.margin;
   G.time += dt;
 
@@ -1149,6 +1262,7 @@ function update(dt) {
   }
   p.x = clamp(p.x, M + p.r, W - M - p.r);
   p.y = clamp(p.y, M + p.r, H - M - p.r);
+  p.vx = (p.x - (p.px ?? p.x)) / Math.max(dt, 0.001); p.vy = (p.y - (p.py ?? p.y)) / Math.max(dt, 0.001); p.px = p.x; p.py = p.y;
   p.angle = Math.atan2(mouse.y - p.y, mouse.x - p.x);
   p.iframes = Math.max(0, p.iframes - dt);
   p.cdBolt -= dt; p.cdCombust -= dt;
@@ -1349,6 +1463,8 @@ function update(dt) {
       e.zoneT -= dt;
       if (e.zoneT <= 0) { addBurn(e, 1); e.zoneT = FS.trailBurnEvery; }
     }
+    if (e.mod === 'regen' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
+    if (e.armorPing > 0) e.armorPing -= dt;
     if (e.maxShield > 0 && e.shield < e.maxShield) {
       e.shieldT -= dt;
       if (e.shieldT <= 0) e.shield = Math.min(e.maxShield, e.shield + e.shieldRate * dt);
@@ -1359,8 +1475,17 @@ function update(dt) {
       if (dist > rng) moveToward(e, p.x, p.y, e.spd, dt);
       else if (dist < rng * 0.65) moveToward(e, p.x, p.y, -e.spd, dt);
       e.fireT -= dt;
-      if (e.fireT <= 0 && dist < rng * 1.4) { shoot(e, p.x, p.y, e.def.projSpeed, e.dmg); e.fireT = e.def.fireEvery * rand(0.85, 1.15); }
-    } else if (e.type === 'mender') {
+      if (e.fireT <= 0 && dist < rng * 1.4) { const t = e.lead ? leadPoint(e, e.def.projSpeed) : p; shoot(e, t.x, t.y, e.def.projSpeed, e.dmg); e.fireT = e.def.fireEvery * rand(0.85, 1.15); }
+    } else if (e.type === 'ranger') {
+      const dist = Math.sqrt(d2(e, p)), rng = e.def.range;
+      if (dist > rng + 40) moveToward(e, p.x, p.y, e.spd, dt);
+      else if (dist < rng - 60) moveToward(e, p.x, p.y, -e.spd, dt);
+      else { const a = Math.atan2(e.y - p.y, e.x - p.x) + e.orbit * Math.PI / 2; e.x += Math.cos(a) * e.spd * dt; e.y += Math.sin(a) * e.spd * dt; }
+      e.fireT -= dt;
+      if (e.fireT <= 0 && dist < rng * 1.5) { const t = leadPoint(e, e.def.projSpeed); shoot(e, t.x, t.y, e.def.projSpeed, e.dmg); e.fireT = e.def.fireEvery * rand(0.85, 1.15); }
+    } else if (e.type === 'jumper') jumperAI(e, dt);
+    else if (e.type === 'shieldbearer') shieldbearerAI(e, dt);
+    else if (e.type === 'mender') {
       const dist = Math.sqrt(d2(e, p));
       if (dist < 230) moveToward(e, p.x, p.y, -e.spd, dt);
       else {
@@ -1384,7 +1509,7 @@ function update(dt) {
     else if (e.kind === 'knight') { knightAI(e, dt); if (e.dead) continue; }
     else moveToward(e, p.x, p.y, e.spd, dt);
 
-    const contact = e.kind !== 'knight' || e.ai.state === 'dash';
+    const contact = (e.kind !== 'knight' || e.ai.state === 'dash') && !(e.type === 'jumper' && e.ai.state === 'leap');
     const rr = e.r + p.r;
     if (contact && d2(e, p) < rr * rr) hurtPlayer(e.dmg);
   }
@@ -1573,6 +1698,28 @@ function drawWorld() {
     if (e.type === 'caster') { ctx.fillStyle = '#9fd0ff'; ctx.fillRect(e.x - 2, e.y - e.r - 8, 4, 6); }
     if (e.type === 'mender') { ctx.fillStyle = '#f2fff2'; ctx.fillRect(e.x - 1.5, e.y + 1, 3, 9); ctx.fillRect(e.x - 4.5, e.y + 4, 9, 3); }
     if (e.type === 'volatile') circle(e.x, e.y, e.r + 3 + Math.sin(G.time * 12) * 2, null, 'rgba(255,90,60,0.8)', 2);
+    if (e.armor > 0 && e.type !== 'boss') {
+      ctx.strokeStyle = e.armorPing > 0 ? '#ffffff' : '#b8bcc6'; ctx.lineWidth = 3;
+      for (let k = 0; k < 6; k++) { const a0 = k * Math.PI / 3 + 0.12; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 2, a0, a0 + Math.PI / 3 - 0.24); ctx.stroke(); }
+    }
+    if (e.type === 'ranger') { ctx.strokeStyle = '#d8f5ec'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 4, -0.9, 0.9); ctx.stroke(); }
+    if (e.type === 'jumper' && e.ai) {
+      if (e.ai.state === 'windup') { const f = 1 - e.ai.t / e.def.windup; circle(e.ai.tx, e.ai.ty, e.def.landRadius, `rgba(255,60,40,${0.08 + 0.15 * f})`, `rgba(255,90,60,${0.5 + 0.4 * f})`, 2); }
+      if (e.ai.state === 'leap') circle(e.x, e.y + 10, e.r, 'rgba(0,0,0,0.35)');
+    }
+    if (e.type === 'shieldbearer' && e.ai) {
+      const a = e.ai;
+      if (a.state === 'aim') { ctx.save(); ctx.globalAlpha = 0.25 + 0.2 * Math.sin(G.time * 30); ctx.strokeStyle = '#ff3030'; ctx.lineWidth = e.r * 2; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(a.facing) * e.def.chargeDist, e.y + Math.sin(a.facing) * e.def.chargeDist); ctx.stroke(); ctx.restore(); }
+      if (a.state !== 'stunned') { ctx.strokeStyle = '#ffcf5a'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 7, a.facing - e.def.blockArc, a.facing + e.def.blockArc); ctx.stroke(); }
+      else { ctx.fillStyle = '#ffe066'; ctx.font = 'bold 20px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', e.x, e.y - e.r - 12); }
+    }
+    if (e.mod) {
+      const mc = { warded: '#9fd0ff', hasted: '#ffe066', volatile: '#ff5a3d', regen: '#7fe08a' }[e.mod];
+      circle(e.x, e.y, e.r + 9 + Math.sin(G.time * 6) * 1.5, null, mc, 1.5);
+      ctx.fillStyle = mc; ctx.font = 'bold 10px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText({ warded: 'WARDED', hasted: 'HASTED', volatile: 'VOLATILE', regen: 'REGEN' }[e.mod], e.x, e.y - e.r - 16);
+    }
     if (e.type === 'splitter') { ctx.strokeStyle = 'rgba(40,20,10,0.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(e.x, e.y - e.r); ctx.lineTo(e.x + 3, e.y); ctx.lineTo(e.x - 2, e.y + e.r); ctx.stroke(); }
     if (e.maxShield > 0 && e.shield > 0) {
       const f = e.shield / e.maxShield;
@@ -2113,7 +2260,7 @@ function showTitle() {
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.6</div>
+      <div class="sub">Pyromancer · Playtest v0.7</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>

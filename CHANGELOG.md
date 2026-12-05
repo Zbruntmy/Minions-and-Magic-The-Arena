@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7: Enemies (Phase 2)
+- Armor: every hit loses a flat amount of damage (at least 20% always gets through). Burn, fire zones and beams count as 2 hits per second. Molten Rounds ignores armor.
+- New enemies: Armored (wave 6), Ranger (wave 5, circles you and leads its shots), Jumper (wave 8, telegraphed leap), Shieldbearer (wave 11, front shield, aim and charge, stunned after).
+- From wave 10, half of Casters lead their shots.
+- Empowered elites from wave 12: Warded, Hasted, Volatile or Regenerating. Elite chance rises to 4% from wave 25.
+- Bosses: Colossus II summons Armored. Colossus III fires a second burst ring and summons Empowered elites plus Menders. Ember Knight II chains two dashes ending in a slash and has armor.
+
 ## v0.6: Builds (Phase 1)
 - New upgrade pool with rarity tiers (Common, Rare, Epic) that shift toward rarer cards in later waves.
 - Upgrades only appear for equipped spells.
