@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9: Dev screen
+- New Dev screen, on the title screen and the pause menu. Every number in CONFIG and every relic level value can be edited live, with search and a "changed only" filter. Changed values glow gold and show what they were.
+- Edits persist in their own browser slot (not your save). One button restores every default; each row has its own reset.
+- 3 named presets: save the current changes into a slot, load them back later.
+- "Copy changes as text" gives a short list you can paste back to me to make the new defaults, or paste in to load.
+- Quick tools: +50 Gilded, max all relics, unlock Ray, and start a test run at any wave (records are off for test runs).
+
 ## v0.8: Relics and the Death Knight (Phase 3)
 - 9 relics, 3 per boss. Each has a strong effect and a real drawback. Equip them at the Mancer Altar (1 slot, up to 3 with the Gilded Vendor's slot perk).
   - Bone Colossus: Phylactery Fragment, Crown of the Undying, Shroud of the Grave-Lord.

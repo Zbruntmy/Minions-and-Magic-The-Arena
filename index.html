@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.8</title>
+<title>M&amp;M Arena — Playtest v0.9</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -56,6 +56,22 @@
   .hint { color: #8f7a60; font-size: 13px; margin-top: 14px; }
   .stats { font-size: 18px; color: #d8c4a6; line-height: 1.7; }
   .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .dev { text-align: left; }
+  .dev details { border: 1px solid #4a3828; border-radius: 8px; margin: 6px 0; background: #2a1f17; }
+  .dev summary { cursor: pointer; padding: 7px 10px; color: #ffcf8a; font-weight: bold; }
+  .dev summary small { color: #c9a06a; font-weight: normal; }
+  .dev .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 3px 14px; padding: 4px 10px 10px; }
+  .dev .kv { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #d8c4a6; }
+  .dev .kv span.k { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dev .kv input[type=number] { width: 78px; background: #1a130e; color: #ffe2b8; border: 1px solid #5a4030; border-radius: 5px; padding: 3px 5px; font-family: inherit; }
+  .dev .kv.changed span.k { color: #ffd36b; }
+  .dev .kv.changed input { border-color: #e0b13a; }
+  .dev .kv .d { color: #7d6a52; font-size: 11px; min-width: 38px; }
+  .dev .kv button { background: none; border: none; color: #c2581f; cursor: pointer; font-size: 14px; padding: 0 2px; visibility: hidden; }
+  .dev .kv.changed button { visibility: visible; }
+  .dev .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .dev input.txt, .dev textarea { background: #1a130e; color: #ffe2b8; border: 1px solid #5a4030; border-radius: 6px; padding: 5px 8px; font-family: inherit; }
+  .dev .preset { border: 1px solid #5a4030; border-radius: 8px; padding: 6px 8px; display: flex; gap: 4px; align-items: center; }
 </style>
 </head>
 <body>
@@ -65,7 +81,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.8
+   M&M ARENA — Playtest v0.9
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -501,6 +517,59 @@ function cleanName(n) { return String(n || '').replace(/[^A-Za-z0-9 _\-!'.]/g, '
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function perk(id) { return SAVE.perks[id] || 0; }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE)); } catch (e) { /* storage blocked: progress lasts this session only */ } }
+/* ---------- dev screen: live overrides on top of CONFIG and relic numbers ----------
+   Edits are stored as { 'CONFIG.combust.damage': 22, ... } in their own browser slot, so
+   "Restore defaults" just empties that list. They are not part of your save. */
+const DEV_KEY = 'mmArena.dev.v1';
+function devPaths() {
+  const out = [];
+  const walk = (o, pre) => {
+    for (const k in o) {
+      const v = o[k], key = pre + '.' + k;
+      if (typeof v === 'number' || typeof v === 'boolean') out.push(key);
+      else if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, key);
+      else if (Array.isArray(v)) v.forEach((x, i) => { if (typeof x === 'number') out.push(key + '.' + i); else if (x && typeof x === 'object') walk(x, key + '.' + i); });
+    }
+  };
+  walk(CONFIG, 'CONFIG');
+  for (const r of RELICS) for (const k in r.lv) r.lv[k].forEach((x, i) => out.push(`RELICS.${r.id}.${k}.${i}`));
+  return out;
+}
+function devRef(key) {   // returns [object, field] for a dev path, or null
+  const ps = key.split('.');
+  let o;
+  if (ps[0] === 'CONFIG') { o = CONFIG; ps.shift(); }
+  else if (ps[0] === 'RELICS') { const r = RELICS.find(x => x.id === ps[1]); if (!r) return null; o = r.lv; ps.splice(0, 2); }
+  else return null;
+  for (let i = 0; i < ps.length - 1; i++) { if (o == null || typeof o !== 'object') return null; o = o[ps[i]]; }
+  const f = ps[ps.length - 1];
+  return o && typeof o === 'object' && f in o ? [o, f] : null;
+}
+function devGet(key) { const r = devRef(key); return r ? r[0][r[1]] : undefined; }
+function devSet(key, v) {
+  const r = devRef(key); if (!r) return false;
+  const cur = r[0][r[1]];
+  if (typeof cur === 'boolean') v = !!v;
+  else { v = Number(v); if (!Number.isFinite(v)) return false; }
+  r[0][r[1]] = v; return true;
+}
+const DEV_DEFAULTS = {};
+for (const k of devPaths()) DEV_DEFAULTS[k] = devGet(k);
+function devLoad() {
+  let d;
+  try { d = JSON.parse(localStorage.getItem(DEV_KEY) || '{}'); } catch (e) { d = {}; }
+  const clean = (ov) => { const o = {}; if (ov && typeof ov === 'object') for (const k in ov) if (k in DEV_DEFAULTS && typeof ov[k] === typeof DEV_DEFAULTS[k]) o[k] = ov[k]; return o; };
+  const presets = [0, 1, 2].map(i => { const pr = (Array.isArray(d.presets) && d.presets[i]) || {}; return { name: String(pr.name || 'Preset ' + (i + 1)).slice(0, 20), ov: clean(pr.ov), saved: !!pr.saved }; });
+  return { current: clean(d.current), presets };
+}
+const DEV = devLoad();
+function devWrite() { try { localStorage.setItem(DEV_KEY, JSON.stringify(DEV)); } catch (e) { } }
+function devApplyAll() {
+  for (const k in DEV_DEFAULTS) devSet(k, DEV_DEFAULTS[k]);
+  for (const k in DEV.current) devSet(k, DEV.current[k]);
+}
+devApplyAll();
+
 const SAVE = loadSave();
 
 /* ---------- input ---------- */
@@ -2255,8 +2324,10 @@ function togglePause() {
   if (state === 'playing') {
     state = 'paused';
     mouse.left = false;
-    showOverlay(`<div class="panel" style="max-width:420px"><h2>Paused</h2><button class="btn big" id="res">Resume</button></div>`);
+    showOverlay(`<div class="panel" style="max-width:420px"><h2>Paused</h2><button class="btn big" id="res">Resume</button>
+      <div><button class="btn small alt" id="pdev" style="margin-top:14px">Dev screen</button></div></div>`);
     document.getElementById('res').onclick = beginResume;
+    document.getElementById('pdev').onclick = () => showDevScreen(() => { state = 'playing'; togglePause(); });
     keyHandler = (k) => { if (k === 'p' || k === 'escape') beginResume(); };
   } else if (state === 'resuming') {
     state = 'playing'; togglePause();
@@ -2518,12 +2589,109 @@ function gameOver(kind) {
 
 function startRun() { newRun(); hideOverlay(); state = 'playing'; }
 
+/* ---------- dev screen ---------- */
+function showDevScreen(back) {
+  const prevState = state;
+  let filter = '', onlyChanged = false;
+  const open = new Set();
+  const label = (k) => k.replace(/^CONFIG\./, '').replace(/^RELICS\./, '').split('.').slice(1).join(' › ') || k;
+  const group = (k) => { const ps = k.split('.'); return ps[0] === 'RELICS' ? 'relics: ' + RELICS.find(r => r.id === ps[1]).name : ps.length > 2 ? ps[1] : 'general'; };
+  const nChanged = () => Object.keys(DEV.current).length;
+  const setVal = (k, v) => {
+    if (!devSet(k, v)) return;
+    const nv = devGet(k);
+    if (nv === DEV_DEFAULTS[k]) delete DEV.current[k]; else DEV.current[k] = nv;
+    devWrite();
+  };
+  const render = () => {
+    const keysAll = Object.keys(DEV_DEFAULTS).filter(k => (!filter || k.toLowerCase().includes(filter)) && (!onlyChanged || k in DEV.current));
+    const groups = {};
+    for (const k of keysAll) (groups[group(k)] = groups[group(k)] || []).push(k);
+    const row = (k) => {
+      const v = devGet(k), def = DEV_DEFAULTS[k], ch = k in DEV.current;
+      const inp = typeof def === 'boolean' ? `<input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}>`
+        : `<input type="number" step="any" data-k="${k}" value="${v}">`;
+      return `<label class="kv ${ch ? 'changed' : ''}" title="${k}"><span class="k">${esc(label(k))}</span>${inp}<span class="d">${ch ? 'was ' + def : ''}</span><button data-reset="${k}" title="Back to default">↺</button></label>`;
+    };
+    const sections = Object.entries(groups).map(([g, ks]) => {
+      const nc = ks.filter(k => k in DEV.current).length;
+      return `<details data-g="${esc(g)}" ${open.has(g) || filter || onlyChanged ? 'open' : ''}><summary>${esc(g)} <small>${ks.length} values${nc ? ' · ' + nc + ' changed' : ''}</small></summary><div class="grid">${ks.map(row).join('')}</div></details>`;
+    }).join('') || '<div class="hint">Nothing matches.</div>';
+    const presets = DEV.presets.map((pr, i) => `<div class="preset"><input class="txt" data-pname="${i}" value="${esc(pr.name)}" style="width:96px">
+      <button class="btn small" data-psave="${i}">Save</button><button class="btn small alt" data-pload="${i}" ${pr.saved ? '' : 'disabled'}>Load${pr.saved ? ' (' + Object.keys(pr.ov).length + ')' : ''}</button></div>`).join('');
+    showOverlay(`<div class="panel dev" style="max-width:1100px">
+      <h2 style="text-align:center">Dev Screen</h2>
+      <div class="hint" style="margin-top:0;text-align:center">Changes apply right away and stay until you restore defaults. Player stats, relic levels and spell unlocks take effect on your next run. Changed values glow gold.</div>
+      <div class="bar"><input class="txt" id="dvf" placeholder="Search (e.g. combust, colossus, hp)" value="${esc(filter)}" style="flex:1;min-width:180px">
+        <button class="btn small ${onlyChanged ? '' : 'alt'}" id="dvc">Changed only (${nChanged()})</button>
+        <button class="btn small alt" id="dvr" ${nChanged() ? '' : 'disabled'}>Restore all defaults</button></div>
+      <div class="bar"><b style="color:#d9b98c">Presets</b> ${presets}</div>
+      <div class="bar"><b style="color:#d9b98c">Quick</b>
+        <button class="btn small alt" data-q="gild">+50 Gilded</button>
+        <button class="btn small alt" data-q="relics">All relics max</button>
+        <button class="btn small alt" data-q="ray">Unlock Ray</button>
+        <span>Start a test run at wave <input class="txt" id="dvw" type="number" min="1" max="50" value="10" style="width:56px"></span><button class="btn small" data-q="wave">Go</button>
+        <button class="btn small alt" id="dvx">Copy changes as text</button></div>
+      <textarea id="dvt" style="display:none;width:100%;height:80px;box-sizing:border-box" spellcheck="false"></textarea>
+      <div id="dvt2" style="display:none" class="bar"><button class="btn small" id="dvi">Load pasted text</button><span class="hint" style="margin:0">Send me this text and I can make your changes the new defaults.</span></div>
+      ${sections}
+      <div style="text-align:center"><button class="btn big alt" id="dvback">Back (Esc)</button></div></div>`);
+    const $ = (id) => document.getElementById(id);
+    overlayEl.querySelector('.dev').addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+    overlayEl.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { if (d.open) open.add(d.dataset.g); else open.delete(d.dataset.g); }));
+    overlayEl.querySelectorAll('input[data-k]').forEach(inp => inp.onchange = () => {
+      setVal(inp.dataset.k, inp.type === 'checkbox' ? inp.checked : inp.value);
+      const keep = window.scrollY, oy = overlayEl.scrollTop; render(); overlayEl.scrollTop = oy;
+    });
+    overlayEl.querySelectorAll('[data-reset]').forEach(b => b.onclick = (e) => { e.preventDefault(); setVal(b.dataset.reset, DEV_DEFAULTS[b.dataset.reset]); const oy = overlayEl.scrollTop; render(); overlayEl.scrollTop = oy; });
+    $('dvf').oninput = () => { filter = $('dvf').value.trim().toLowerCase(); render(); const f = $('dvf'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); };
+    $('dvc').onclick = () => { onlyChanged = !onlyChanged; render(); };
+    $('dvr').onclick = () => { if (!confirmTwice($('dvr'), 'Really restore all?')) return; DEV.current = {}; devApplyAll(); devWrite(); render(); };
+    overlayEl.querySelectorAll('[data-pname]').forEach(inp => inp.onchange = () => { DEV.presets[+inp.dataset.pname].name = inp.value.slice(0, 20); devWrite(); });
+    overlayEl.querySelectorAll('[data-psave]').forEach(b => b.onclick = () => {
+      const pr = DEV.presets[+b.dataset.psave];
+      if (pr.saved && !confirmTwice(b, 'Overwrite?')) return;
+      pr.ov = Object.assign({}, DEV.current); pr.saved = true; devWrite(); render();
+    });
+    overlayEl.querySelectorAll('[data-pload]').forEach(b => b.onclick = () => {
+      const pr = DEV.presets[+b.dataset.pload]; DEV.current = Object.assign({}, pr.ov); devApplyAll(); devWrite(); render();
+    });
+    overlayEl.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+      const q = b.dataset.q;
+      if (q === 'gild') { SAVE.gilded += 50; writeSave(); b.textContent = '✦ ' + SAVE.gilded; return; }
+      if (q === 'relics') { for (const r of RELICS) SAVE.relics[r.id] = CONFIG.relicCopies[2]; writeSave(); b.textContent = 'Done'; return; }
+      if (q === 'ray') { SAVE.unlocks.ray = true; writeSave(); b.textContent = 'Done'; return; }
+      if (q === 'wave') {
+        const n = clamp(Math.floor(Number($('dvw').value) || 1), 1, CONFIG.waves.total);
+        startRun(); G.devUsed = true; G.wave = n - 1; G.breather = 1; G.clout += 40 * (n - 1);
+        toast(`Test run from wave ${n} (records off)`, 3);
+      }
+    });
+    $('dvx').onclick = () => { const t = $('dvt'); t.style.display = ''; $('dvt2').style.display = ''; t.value = JSON.stringify(DEV.current, null, 1); t.select(); try { document.execCommand('copy'); } catch (e) { } };
+    $('dvi').onclick = () => {
+      try { const o = JSON.parse($('dvt').value); DEV.current = {}; for (const k in o) if (k in DEV_DEFAULTS && typeof o[k] === typeof DEV_DEFAULTS[k]) DEV.current[k] = o[k]; devApplyAll(); devWrite(); render(); }
+      catch (e) { $('dvi').textContent = 'Could not read that text'; }
+    };
+    $('dvback').onclick = close;
+    keyHandler = (k) => { if (k === 'escape') close(); };
+  };
+  const close = () => { hideOverlay(); state = prevState; back(); };
+  state = 'dev';
+  render();
+}
+function confirmTwice(btn, msg) {   // first click arms the button, second click within 3s confirms
+  if (btn.dataset.armed) return true;
+  btn.dataset.armed = '1'; const old = btn.textContent; btn.textContent = msg;
+  setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = old; } }, 3000);
+  return false;
+}
+
 function showTitle() {
   state = 'title';
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.8</div>
+      <div class="sub">Pyromancer · Playtest v0.9</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>
@@ -2535,11 +2703,13 @@ function showTitle() {
         <b>Touch</b><span>Left thumb moves, right thumb aims and fires, buttons for Combust/Step (play sideways)</span>
         <b>P / Esc</b><span>Pause</span>
       </div>
-      <div><button class="btn small ${SAVE.aimAssist ? '' : 'alt'}" id="aa">Aim assist: ${SAVE.aimAssist ? 'ON' : 'OFF'}</button></div>
+      <div><button class="btn small ${SAVE.aimAssist ? '' : 'alt'}" id="aa">Aim assist: ${SAVE.aimAssist ? 'ON' : 'OFF'}</button>
+        <button class="btn small alt" id="devs">Dev screen${Object.keys(DEV.current).length ? ' (' + Object.keys(DEV.current).length + ' changes)' : ''}</button></div>
       <div class="hint">50 waves. Merchant every 3. Bosses every 10. Kill the green Menders first, and don't stand near a red Volatile when it pops.</div>
       <button class="btn big" id="go">Enter the Mancer Tower</button></div>`);
     document.getElementById('go').onclick = enterTower;
     document.getElementById('aa').onclick = () => { SAVE.aimAssist = !SAVE.aimAssist; writeSave(); render(); };
+    document.getElementById('devs').onclick = () => showDevScreen(showTitle);
     keyHandler = (k) => { if (k === 'enter' || k === ' ') enterTower(); };
   };
   render();
