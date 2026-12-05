@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11: Phoenix Rebirth
+- Third ultimate, Phoenix Rebirth. Soar for 1.5s (untouchable, a landing circle follows your cursor), then dive. The blast detonates every Burn stack it hits like Combust and heals you per enemy caught.
+  - Lv1: 180 blast, 2 HP per enemy. Lv2: 220 blast, leaves a ring of fire, 3 HP. Lv3: 260 blast, survivors are re-ignited with 4 Burn, 4 HP.
+- Same costs as the other ultimates. Numbers live in `CONFIG.ultimates.phoenix` (and in the Dev screen).
+- The Altar now fits all three ultimates in one row.
+
 ## v0.10: Ultimates and new spells (Phase 4)
 - Ultimates on R or F (Ult button on touch). 90s recharge, runs start half charged, kills shave 0.5s off (bosses 5s). Unlock and level them at the Mancer Altar.
   - Overdrive: your attack fires extra primary spells at once and a burning aura scorches everything around you. Lv1 primary + 1 more for 6s, Lv2 all three for 8s, Lv3 10s, wider aura, borrowed spells +50%. Borrowed spells also get +10% per Barrage card.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.10</title>
+<title>M&amp;M Arena — Playtest v0.11</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -81,7 +81,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.10
+   M&M ARENA — Playtest v0.11
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -184,6 +184,15 @@ const CONFIG = {
       blastRadius: [150, 170, 210], blastDmg: [80, 120, 200], blastStacks: 3,
       tauntBossesFrom: 3,            // from this level bosses chase it too
       saveHp: 0.2,                   // if you'd die while it's up, it dies instead and you keep 20% HP
+    },
+    phoenix: {
+      soar: 1.5,                     // seconds in the sky: untouchable, steer toward your landing spot
+      radius: [180, 220, 260],       // dive blast size per level
+      damage: [120, 160, 220],       // base blast damage...
+      perStack: [14, 16, 18],        // ...plus this per Burn stack it detonates (like Combust)
+      heal: [2, 3, 4],               // HP healed per enemy hit
+      ringFrom: 2, ringDps: 25, ringLife: 4,   // from level 2: leaves a ring of fire where you land
+      reignite: [0, 0, 4],           // level 3: survivors are set ablaze again with this many stacks
     },
   },
 
@@ -466,7 +475,9 @@ const ULTIMATES = [
   { id: 'fiend', name: 'Fire Fiend',
     desc: (L) => { const U = CONFIG.ultimates.fiend, i = L - 1; return `Summon a Fire Fiend at your cursor for ${U.duration[i]}s. Every enemy${L >= U.tauntBossesFrom ? ', bosses too,' : ''} goes after it instead of you. It claws nearby foes${U.shotDmg[i] ? ' and hurls firebolts' : ''}, then explodes. If you would die while it's up, it dies instead.`; } },
 ];
-const ULT_LEVEL_NOTES = { overdrive: ['Primary + 1 more spell, 6s', 'All 3 primary spells, 8s', '10s, wider aura, borrowed spells +50%'],
+ULTIMATES.push({ id: 'phoenix', name: 'Phoenix Rebirth',
+  desc: (L) => { const U = CONFIG.ultimates.phoenix, i = L - 1; return `Soar into the sky for ${U.soar}s, untouchable, then dive at your cursor. The blast (${U.radius[i]} wide) detonates every Burn stack it hits, Combust-style, and heals you ${U.heal[i]} HP per enemy caught.${L >= U.ringFrom ? ' Leaves a ring of fire.' : ''}${U.reignite[i] ? ' Survivors catch fire again (' + U.reignite[i] + ' Burn).' : ''}`; } });
+const ULT_LEVEL_NOTES = { phoenix: ['Dive blast, detonates Burn, heals', 'Bigger blast, ring of fire', 'Huge blast, re-ignites survivors'], overdrive: ['Primary + 1 more spell, 6s', 'All 3 primary spells, 8s', '10s, wider aura, borrowed spells +50%'],
                           fiend: ['8s, claws', '11s, hurls firebolts', '14s, taunts bosses, huge blast'] };
 
 /* Shop wares. cost = starting price. */
@@ -577,8 +588,8 @@ function sanitizeSave(o) {
   out.unlocks = { ray: !!(o.unlocks && o.unlocks.ray) };
   for (const k of ['whip', 'breath', 'trap']) out.unlocks[k] = !!(o.unlocks && o.unlocks[k]) || cleared;
   out.hearts = num(o.hearts, 999);
-  out.ult = { overdrive: num(o.ult && o.ult.overdrive, 3), fiend: num(o.ult && o.ult.fiend, 3), eq: null };
-  if (o.ult && ['overdrive', 'fiend'].includes(o.ult.eq) && out.ult[o.ult.eq] > 0) out.ult.eq = o.ult.eq;
+  out.ult = { overdrive: num(o.ult && o.ult.overdrive, 3), fiend: num(o.ult && o.ult.fiend, 3), phoenix: num(o.ult && o.ult.phoenix, 3), eq: null };
+  if (o.ult && ['overdrive', 'fiend', 'phoenix'].includes(o.ult.eq) && out.ult[o.ult.eq] > 0) out.ult.eq = o.ult.eq;
   out.touchSeen = !!o.touchSeen;
   out.relics = {};
   for (const r of RELICS) out.relics[r.id] = num(o.relics && o.relics[r.id], CONFIG.relicCopies[2]);
@@ -931,7 +942,7 @@ function sourceLabel(src) {
     aura: 'Heat Aura', meteor: 'Meteor', chain: 'Chain Combust', volatile: 'Volatile explosions',
     raypool: 'Searing Point', chainball: 'Chain Explosion', censer: 'Blight-Censer runes', spur: 'Cinder-Spur slash',
     whip: 'Flame Whip', breath: "Dragon's Breath", roar: "Dragon's Roar", trap: 'Flame Trap', tar: 'Tar Pit',
-    fiend: 'Fire Fiend', fiendbolt: 'Fire Fiend bolts', odaura: 'Overdrive aura', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
+    fiend: 'Fire Fiend', fiendbolt: 'Fire Fiend bolts', odaura: 'Overdrive aura', phoenix: 'Phoenix Rebirth', phoenixring: 'Phoenix ring', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
 }
 function fmtNum(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : Math.round(n) + ''; }
 function fmtTime(sec) { sec = Math.round(sec); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
@@ -1296,6 +1307,10 @@ function castUltimate() {
   if (u.kind === 'overdrive') {
     u.t = CONFIG.ultimates.overdrive.duration[u.L - 1]; u.auraT = 0;
     G.shake = 14; burst(p.x, p.y, 50, '#ffcf5a', 380); toast('OVERDRIVE!', 2);
+  } else if (u.kind === 'phoenix') {
+    const P = CONFIG.ultimates.phoenix;
+    u.t = P.soar; p.iframes = Math.max(p.iframes, P.soar + 0.3);
+    G.shake = 8; burst(p.x, p.y, 40, '#ffcf5a', 300); toast('Phoenix Rebirth: steer to your landing spot!', 1.8);
   } else {
     const F = CONFIG.ultimates.fiend, i = u.L - 1, M = CONFIG.arena.margin + F.radius;
     const fx = touch.on ? p.x + Math.cos(p.angle) * 160 : mouse.x, fy = touch.on ? p.y + Math.sin(p.angle) * 160 : mouse.y;
@@ -1326,6 +1341,9 @@ function updateUltimate(dt) {
       for (const e of G.enemies) if (!e.dead && d2(e, p) < (R + e.r) ** 2) { damageEnemy(e, O.auraDps[i] * O.auraBurnEvery * m_dmg() * ultScale(), 'odaura', p); if (!e.dead) addBurn(e, 1); }
     }
     if (u.t <= 0) { u.cd = U.cooldown; toast('Overdrive fades', 1.2); }
+  } else if (u.kind === 'phoenix' && u.t > 0) {
+    u.t -= dt;
+    if (u.t <= 0) { phoenixDive(); u.cd = U.cooldown; }
   } else if (u.kind === 'fiend' && G.fiend) {
     const f = G.fiend, F = U.fiend, i = f.L - 1;
     f.t -= dt; f.atkT -= dt; f.shotT -= dt; f.swing = Math.max(0, f.swing - dt);
@@ -1347,6 +1365,28 @@ function updateUltimate(dt) {
   } else if (u.t <= 0 && u.cd > 0) u.cd -= dt;
 }
 function m_dmg() { return G.m.dmg; }
+function phoenixTarget() {
+  const p = G.p, M = CONFIG.arena.margin + p.r;
+  const tx = touch.on ? p.x + Math.cos(p.angle) * 200 : mouse.x, ty = touch.on ? p.y + Math.sin(p.angle) * 200 : mouse.y;
+  return { x: clamp(tx, M, W - M), y: clamp(ty, M, H - M) };
+}
+function phoenixDive() {
+  const p = G.p, P = CONFIG.ultimates.phoenix, i = G.ult.L - 1, t = phoenixTarget();
+  p.x = t.x; p.y = t.y; p.px = t.x; p.py = t.y; p.iframes = Math.max(p.iframes, 0.5);
+  const R = P.radius[i];
+  let hits = 0;
+  for (const e of G.enemies) {
+    if (e.dead || d2(e, p) > (R + e.r) ** 2) continue;
+    const st = e.burn; e.burn = 0; e.burnT = 0; e.lastStacks = st; hits++;
+    damageEnemy(e, (P.damage[i] + st * P.perStack[i]) * G.m.dmg * ultScale(), 'phoenix', p);
+    if (!e.dead && P.reignite[i]) addBurn(e, P.reignite[i]);
+  }
+  if (hits) healPlayer(hits * P.heal[i]);
+  if (G.ult.L >= P.ringFrom) G.zones.push({ x: p.x, y: p.y, r: R * 0.55, life: P.ringLife, max: P.ringLife, dps: P.ringDps, src: 'phoenixring' });
+  G.blasts.push({ x: p.x, y: p.y, r: R, life: 0.5, max: 0.5 });
+  G.shake = 20; burst(p.x, p.y, 70, '#ffcf5a', 420); burst(p.x, p.y, 40, '#ff5a1f', 300);
+  if (hits) addText(p.x, p.y - 30, `+${hits * P.heal[i]} HP`, '#7fe08a', 16);
+}
 
 function castCombust() {
   const p = G.p, C = CONFIG.combust;
@@ -2390,7 +2430,18 @@ function drawWorld() {
   }
   // player
   const p = G.p;
-  const blink = p.iframes > 0 && Math.floor(G.time * 20) % 2 === 0;
+  const soaring = G.ult && G.ult.kind === 'phoenix' && G.ult.t > 0;
+  if (soaring) {
+    const t = phoenixTarget(), R = CONFIG.ultimates.phoenix.radius[G.ult.L - 1], f = 1 - G.ult.t / CONFIG.ultimates.phoenix.soar;
+    circle(t.x, t.y, R, `rgba(255,170,60,${0.06 + 0.14 * f})`, `rgba(255,220,120,${0.5 + 0.4 * Math.sin(G.time * 20)})`, 3);
+    circle(t.x, t.y, R * f, 'rgba(255,120,40,0.15)');
+    circle(p.x, p.y + 6, p.r * (1 - 0.5 * f), 'rgba(0,0,0,0.3)');
+    const lift = 40 * Math.min(1, f * 3);
+    ctx.fillStyle = 'rgba(255,170,60,0.75)';
+    for (const sd of [-1, 1]) { const fl = Math.sin(G.time * 18) * 6; ctx.beginPath(); ctx.moveTo(p.x, p.y - lift); ctx.lineTo(p.x + sd * 38, p.y - lift - 14 + fl); ctx.lineTo(p.x + sd * 22, p.y - lift + 8); ctx.closePath(); ctx.fill(); }
+    circle(p.x, p.y - lift, p.r, '#ffb347', '#fff2c8', 2);
+  }
+  const blink = soaring || (p.iframes > 0 && Math.floor(G.time * 20) % 2 === 0);
   if (!blink) {
     const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 40);
     g.addColorStop(0, 'rgba(255,140,50,0.35)'); g.addColorStop(1, 'rgba(255,140,50,0)');
@@ -2580,7 +2631,7 @@ function drawHUD() {
     { key: 'RMB / E', name: G.m.supernova && G.alt === 'combust' ? 'Supernova' : ({ combust: 'Combust', breath: 'Breath', trap: 'Flame Trap' })[G.alt], cd: G.echoT > 0 ? 0 : p.cdCombust, max: altBaseCd() * G.m.cd * G.m.altCd, locked: silenced },
     { key: 'SPACE', name: 'Flame Step', cd: p.stepCharges > 0 ? 0 : p.cdStep, max: FSc, locked: silenced, charges: G.m.stepMax > 1 ? p.stepCharges : null },
   ];
-  if (U) abil.push({ key: 'R', name: U.t > 0 ? 'ACTIVE' : U.kind === 'fiend' ? 'Fire Fiend' : 'Overdrive', cd: U.t > 0 ? 0 : U.cd, max: CONFIG.ultimates.cooldown, locked: silenced });
+  if (U) abil.push({ key: 'R', name: U.t > 0 ? 'ACTIVE' : ({ fiend: 'Fire Fiend', overdrive: 'Overdrive', phoenix: 'Phoenix' })[U.kind], cd: U.t > 0 ? 0 : U.cd, max: CONFIG.ultimates.cooldown, locked: silenced });
   const sz = 66, gap = 14, total = abil.length * sz + (abil.length - 1) * gap;
   const x0 = W / 2 - total / 2, y0 = H - 44 - sz;
   if (!touch.on) abil.forEach((a, i) => {
@@ -3041,7 +3092,7 @@ function showTitle() {
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.10</div>
+      <div class="sub">Pyromancer · Playtest v0.11</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>
@@ -3464,7 +3515,7 @@ function showAltar() {
     <div class="cards">${ULTIMATES.map(u => {
       const L = SAVE.ult[u.id], on = SAVE.ult.eq === u.id, c = CONFIG.ultimates.costs[L];
       const can = c && SAVE.hearts >= c.hearts && SAVE.gilded >= c.gilded;
-      return `<div class="card ${on ? 't-mut' : ''}" style="width:330px"><span class="tag">${L ? 'Level ' + L + ' / 3' : 'Locked'}</span><h3>${u.name}</h3>
+      return `<div class="card ${on ? 't-mut' : ''}" style="width:255px"><span class="tag">${L ? 'Level ' + L + ' / 3' : 'Locked'}</span><h3>${u.name}</h3>
         <p>${u.desc(Math.max(1, L))}</p>
         <small>${ULT_LEVEL_NOTES[u.id].map((t, i) => `<span style="color:${i < L ? '#ffcf5a' : '#7d6a52'}">Lv${i + 1}: ${t}</span>`).join('<br>')}</small>
         <div style="margin-top:8px">${c ? `<button class="btn small ult-up" data-id="${u.id}" ${can ? '' : 'disabled'}>${L ? 'Level up' : 'Unlock'} · ${c.hearts} Heart${c.hearts > 1 ? 's' : ''} + ✦ ${c.gilded}</button>` : '<small style="color:#ffcf5a">Max level</small>'}
