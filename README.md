@@ -2,7 +2,7 @@
 
 A browser arena roguelite set in the world of the Minions & Magic card game. You play a mancer fighting through 50 waves, building your power with upgrades, masteries, mutations and boss boons, then spending Gilded Clout in the Mancer Tower for permanent progress.
 
-Current build: **v0.12 (Sound and test profiles)**. Pyromancer is the only playable mancer so far.
+Current build: **v0.13 (Art style proofs)**. Pyromancer is the only playable mancer so far.
 
 ## Play
 
