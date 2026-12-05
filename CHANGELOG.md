@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8: Relics and the Death Knight (Phase 3)
+- 9 relics, 3 per boss. Each has a strong effect and a real drawback. Equip them at the Mancer Altar (1 slot, up to 3 with the Gilded Vendor's slot perk).
+  - Bone Colossus: Phylactery Fragment, Crown of the Undying, Shroud of the Grave-Lord.
+  - Ember Knight: Crucible Gauntlets, Gilded Pavise, Cinder-Spur Boots.
+  - Death Knight: Runeblade Hilt, Soul-Render Greaves, Blight-Censer.
+- Relics level up with copies: 1 copy for level 1, 3 for level 2, 6 for level 3. A copy of a maxed relic gives 3 Gilded.
+- Drops: your first kill of each boss always drops a relic. After that each kill has a chance that grows by 33% every time you miss, and resets when one drops. The Ember Knight's wave-20 retreat counts as a kill.
+- New rare boss, the Death Knight: 10% chance to replace any boss from wave 20. Comes with two Grave Guards, cleaves up close and drops purple marks on you that explode. At 66% and 33% HP he turns immune and raises an army; kill it (or wait 15s) to break his ward.
+- HUD shows relic status (Phylactery charges, Bone Ward, Dread, Spur recast). The end screen lists relics found.
+- All new numbers live in `CONFIG.deathKnight`, `CONFIG.relic*` and the `RELICS` block.
+
 ## v0.7: Enemies (Phase 2)
 - Armor: every hit loses a flat amount of damage (at least 20% always gets through). Burn, fire zones and beams count as 2 hits per second. Molten Rounds ignores armor.
 - New enemies: Armored (wave 6), Ranger (wave 5, circles you and leads its shots), Jumper (wave 8, telegraphed leap), Shieldbearer (wave 11, front shield, aim and charge, stunned after).

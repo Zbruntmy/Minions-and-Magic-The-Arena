@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.7</title>
+<title>M&amp;M Arena — Playtest v0.8</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -65,7 +65,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.7
+   M&M ARENA — Playtest v0.8
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -148,6 +148,7 @@ const CONFIG = {
                range: 250, fireEvery: 1.8, projSpeed: 300 },   // circles you once in range and leads its shots
     jumper:  { hp: 24, speed: 120, radius: 11, damage: 16, clout: 2, color: '#9acd32',
                leapRange: 230, windup: 0.8, leapTime: 0.4, landRadius: 42, rest: 1.2 },   // stops, telegraphs, leaps at you
+    graveguard: { hp: 100, speed: 62, radius: 18, damage: 18, clout: 5, color: '#5a4a6a', armor: 8 },   // Death Knight escort (HP set from his)
     shieldbearer: { hp: 90, speed: 45, radius: 18, damage: 18, clout: 5, color: '#8a8f99',
                turn: 1.2, blockArc: 1.0, blockMult: 0.15, aimTime: 0.7, chargeDist: 240, chargeSpeed: 650, stun: 1.0, chargeCd: 2.5 },
                // front shield blocks 85%. Aims, charges, then is stunned and open. Teaches you the Ember Knight.
@@ -180,6 +181,20 @@ const CONFIG = {
     },
   },
   bossSchedule: { 10: 'colossus', 20: 'knight', 30: 'colossus', 40: 'knight', 50: 'colossus' },
+  deathKnight: {           // rare boss that can replace any boss from wave 20 on
+    name: 'The Death Knight', radius: 30, damage: 28, clout: 80, color: '#4a3a5a',
+    chance: 0.10, firstWave: 20,
+    hpMult: 1.4,           // HP = the boss it replaced x 1.4
+    speed: 55, armor: 4,
+    guardHpPct: 0.06,      // each of his 2 Grave Guards has this share of his HP
+    markEvery: 3.5, markDelay: 1.2, markRadius: 85, markDamage: 26,   // drops a delayed blast on your position
+    phases: [0.66, 0.33],  // at these HP marks he turns immune and summons an army
+    phaseTimeout: 15,      // immunity ends when the army dies or after this many seconds
+    gilded: 6,
+  },
+  relicPityStep: 0.33,     // after the first relic from a boss, each kill without one adds 33% drop chance
+  relicCopies: [1, 3, 6],  // total copies needed for relic level 1, 2, 3
+  relicDupeGilded: 3,      // a copy of a maxed relic turns into this much Gilded
 
   waves: {
     total: 50,
@@ -358,7 +373,7 @@ const MUTATIONS = [
 
 /* Shop wares. cost = starting price. */
 const SHOP = [
-  { id: 'heal',  name: 'Healing Draught', desc: 'Restore 35% of max HP.', cost: 15, apply: (m, p) => { p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.35); } },
+  { id: 'heal',  name: 'Healing Draught', desc: 'Restore 35% of max HP.', cost: 15, apply: (m, p) => { healPlayer(p.maxHp * 0.35, 'draught'); } },
   { id: 'heart', name: 'Heartstone',      desc: '+20 max HP (and heal 20).', cost: 20, apply: (m, p) => { p.maxHp += 20; p.hp += 20; } },
   { id: 'core',  name: 'Ember Core',      desc: '+10% all damage.',       cost: 25, apply: (m) => { m.coreMult *= 1.10; recalcDmg(m); } },
   { id: 'tome',  name: 'Mystery Tome',    desc: 'Pick 1 of 3 upgrades right now.', cost: 30, apply: null },
@@ -372,6 +387,41 @@ const WAGERS = [
   { id: 'double',      name: 'Double or Nothing', desc: 'Next wave has double the enemies. Clear it.',   mult: 2 },
   { id: 'silence',     name: 'Silence',           desc: 'Primary spell only. No Combust, no Flame Step.', mult: 2.5 },
 ];
+
+/* RELICS: permanent boss drops, equipped at the Mancer Altar (1 slot, +2 more from the Gilded Vendor).
+   Each relic has 3 levels; extra copies level it up (see CONFIG.relicCopies). lv = the per-level numbers. */
+const RELICS = [
+  { id: 'phylactery', boss: 'colossus', name: 'Phylactery Fragment', lv: { kills: [300, 250, 200] },
+    effect: (L, v) => `Every ${v.kills} kills stores a charge (max ${L}). A killing blow shatters a charge instead: rise with 35% HP, knock enemies back, 2s invulnerable. Goes before Phoenix Heart.`,
+    drawback: 'Healing from Draughts and Ember Leech is 25% weaker.' },
+  { id: 'crown', boss: 'colossus', name: 'Crown of the Undying', lv: { max: [5, 8, 12] },
+    effect: (L, v) => `Enemies that die near you grant Bone Ward (max ${v.max} stacks). Each stack absorbs 3 damage from a hit.`,
+    drawback: '-15% max HP.' },
+  { id: 'shroud', boss: 'colossus', name: 'Shroud of the Grave-Lord', lv: { vuln: [10, 15, 20] },
+    effect: (L, v) => `Flame Step leaves necrotic mist: enemies inside flee in fear and take +${v.vuln}% damage. Enemies that hit you up close are frightened away.`,
+    drawback: 'Flame Step cooldown +15%.' },
+  { id: 'runeblade', boss: 'deathknight', name: 'Runeblade Hilt', lv: { heal: [2, 3, 4] },
+    effect: (L, v) => `Close-range kills heal ${v.heal} HP and cut 0.3s off Combust. Close hits on a boss trigger it once every 2s.`,
+    drawback: 'Healing Draughts and Ember Leech no longer heal you.' },
+  { id: 'greaves', boss: 'deathknight', name: 'Soul-Render Greaves', lv: { spd: [15, 20, 25], dmg: [12, 16, 20] },
+    effect: (L, v) => `Keep moving to build Dread over 2s: up to +${v.spd}% move speed and +${v.dmg}% damage. Stopping or Flame Step resets it.`,
+    drawback: 'Take +15% damage while standing still.' },
+  { id: 'censer', boss: 'deathknight', name: 'Blight-Censer', lv: { dmg: [40, 60, 80] },
+    effect: (L, v) => `Every Combust leaves a necrotic rune that detonates 1.5s later for ${v.dmg} damage and knocks enemies back.`,
+    drawback: 'Alt spell cooldown +20%.' },
+  { id: 'gauntlets', boss: 'knight', name: 'Crucible Gauntlets', lv: { pierce: [40, 50, 60] },
+    effect: (L, v) => `Ignore ${v.pierce}% of enemy armor, and deal +30% damage to shields.`,
+    drawback: 'Spell range -20%.' },
+  { id: 'pavise', boss: 'knight', name: 'Gilded Pavise', lv: { arc: [70, 85, 100] },
+    effect: (L, v) => `While you fire, a golden arc in front of you blocks an enemy projectile (${v.arc}° wide, once every 0.4s).`,
+    drawback: 'Hits from behind deal +25% damage.' },
+  { id: 'spur', boss: 'knight', name: 'Cinder-Spur Boots', lv: { dmg: [30, 45, 60] },
+    effect: (L, v) => `After a Flame Step, recast it once for free within 1.5s. That second dash ends in a fiery slash for ${v.dmg} damage.`,
+    drawback: 'Flame Step cooldown +35%. Twin Step leaves the upgrade pool.' },
+];
+function relicLevel(id) { const c = SAVE.relics[id] || 0; return c >= CONFIG.relicCopies[2] ? 3 : c >= CONFIG.relicCopies[1] ? 2 : c >= CONFIG.relicCopies[0] ? 1 : 0; }
+function relicVals(r, L) { const v = {}; for (const k in r.lv) v[k] = r.lv[k][Math.max(0, L - 1)]; return v; }
+function relicSlots() { return 1 + perk('relicslot'); }
 
 /* Boss Boons: boss reward screen = 2 Boons + 1 Mutation. Each Boon once per run. */
 const BOONS = [
@@ -426,6 +476,15 @@ function sanitizeSave(o) {
   out.sprite.name = cleanName(o.sprite && o.sprite.name) || 'Cinder';
   out.unlocks = { ray: !!(o.unlocks && o.unlocks.ray) };
   out.touchSeen = !!o.touchSeen;
+  out.relics = {};
+  for (const r of RELICS) out.relics[r.id] = num(o.relics && o.relics[r.id], CONFIG.relicCopies[2]);
+  out.equipped = [...new Set((Array.isArray(o.equipped) ? o.equipped : []).filter(id => RELICS.some(r => r.id === id) && out.relics[id] > 0))].slice(0, 3);
+  out.relicFirst = {}; out.relicPity = {};
+  for (const b of ['colossus', 'knight', 'deathknight']) {
+    out.relicFirst[b] = !!(o.relicFirst && o.relicFirst[b]);
+    const pv = Number(o.relicPity && o.relicPity[b]);
+    out.relicPity[b] = Number.isFinite(pv) ? clamp(pv, 0, 1) : 0;
+  }
   out.loadout = { primary: (o.loadout && o.loadout.primary === 'ray' && out.unlocks.ray) ? 'ray' : 'firebolt' };
   out.history = (Array.isArray(o.history) ? o.history : []).slice(0, 20).map(h => ({
     t: num(h && h.t, 1e14), r: ['dead', 'banked', 'cleared'].includes(h && h.r) ? h.r : 'dead',
@@ -518,11 +577,30 @@ function newRun() {
   G.m.burnMult = 1 + 0.06 * perk('mastery');
   G.m.boltCdMult = 1 / (1 + 0.04 * perk('hands'));
   G.clout = 15 * perk('fortune');
+  G.m.healMult = 1; G.m.combustRange = 1;
+  G.rel = {}; G.relicsFound = []; G.marks = []; G.mists = []; G.runes = [];
+  G.bones = 0; G.moveT = 0; G.dread = 0; G.still = false; G.paviseT = 0; G.spurT = 0; G.spurSlash = false; G.runeT = 0;
+  const eq = SAVE.equipped.slice(0, relicSlots());
+  for (const id of eq) { const L = relicLevel(id); if (L > 0) G.rel[id] = relicVals(RELICS.find(r => r.id === id), L); if (G.rel[id]) G.rel[id].L = L; }
+  const RL = G.rel, gm = G.m, gp = G.p;
+  if (RL.phylactery) { G.phyl = { charges: 0, max: RL.phylactery.L, per: RL.phylactery.kills, kills: 0 }; gm.healMult *= 0.75; }
+  if (RL.crown) { gp.maxHp = Math.round(gp.maxHp * 0.85); gp.hp = gp.maxHp; }
+  if (RL.shroud) gm.stepCdMult *= 1.15;
+  if (RL.runeblade) G.noHealDL = true;
+  if (RL.censer) gm.altCd *= 1.2;
+  if (RL.gauntlets) { gm.boltRange *= 0.8; gm.rayRange *= 0.8; gm.combustRange *= 0.8; }
+  if (RL.spur) gm.stepCdMult *= 1.35;
   G.sprite = SAVE.sprite.level > 0 ? { x: G.p.x - 30, y: G.p.y - 30, t: 0, fireT: 1, boomT: 3 } : null;
 }
 
 function recalcDmg(m) { m.dmg = (1 + 0.10 * m.mightStacks) * m.coreMult; }
 function burnCap() { const m = G.m; return Math.max(1, Math.round((CONFIG.burn.maxStacks + m.maxStacks) * (m.stackHalve ? 0.5 : 1))); }
+function healPlayer(amount, kind) {
+  const p = G.p;
+  if ((kind === 'draught' || kind === 'leech') && G.noHealDL) return;
+  if (kind === 'draught' || kind === 'leech') amount *= G.m.healMult;
+  p.hp = Math.min(p.maxHp, p.hp + amount);
+}
 function addClout(n) { n = Math.round(n * G.cloutMult); G.clout += n; G.cloutEarned += n; }
 function toast(msg, t) { G.toastMsg = msg; G.toastT = t || 2.6; }
 function hpMultFor(w) { const WV = CONFIG.waves, n = w - 1, l = Math.max(0, w - WV.hpLateFrom); return 1 + WV.hpLinear * n + WV.hpQuad * n * n + WV.hpLateQuad * l * l; }
@@ -576,13 +654,18 @@ function startWave() {
     if (w.id === 'double') G.queue = G.queue.concat(buildWave(G.wave).filter(x => x.type !== 'boss'));
     if (w.id === 'bounty') { G.queue.unshift({ type: 'brute', elite: true, bounty: true }); w.timer = 30; }
   }
-  const bk = CONFIG.bossSchedule[G.wave];
-  toast(bk ? CONFIG.bosses[bk].name.toUpperCase() : 'Wave ' + G.wave);
+  let bk = CONFIG.bossSchedule[G.wave], bossName = bk ? CONFIG.bosses[bk].name : null;
+  const DK = CONFIG.deathKnight;
+  if (bk && G.wave >= DK.firstWave && Math.random() < DK.chance && G.queue[0] && G.queue[0].type === 'boss') {
+    G.queue[0] = { type: 'boss', boss: 'deathknight', replaces: bk }; bossName = DK.name;
+    G.shake = 14;
+  }
+  toast(bossName ? bossName.toUpperCase() : 'Wave ' + G.wave, bossName === DK.name ? 4 : 2.6);
 }
 
 function endWave() {
   G.waveActive = false;
-  G.eshots = []; G.orbs = []; G.hazards = [];
+  G.eshots = []; G.orbs = []; G.hazards = []; G.marks = [];
   const bonus = CONFIG.clout.waveBase + CONFIG.clout.waveGrowth * G.wave;
   addClout(bonus);
   let msg = `Wave ${G.wave} cleared! +${bonus} clout`;
@@ -623,6 +706,21 @@ function spawnEnemy(item, at) {
     }
   }
   let e;
+  if (item.type === 'boss' && item.boss === 'deathknight') {
+    const B = CONFIG.deathKnight, R0 = CONFIG.bosses[item.replaces];
+    const baseHp = (R0.tiers[G.wave] || R0.tiers[Object.keys(R0.tiers)[0]]).hp, hp = baseHp * B.hpMult;
+    x = W / 2; y = CONFIG.arena.margin + 70;
+    e = { type: 'boss', kind: 'deathknight', def: B, tier: { gilded: B.gilded }, x, y, r: B.radius, hp, maxHp: hp, armor: B.armor,
+          spd: B.speed, dmg: B.damage * (1 + CONFIG.waves.dmgPerWave * (G.wave - 1)), clout: B.clout, burn: 0, burnT: 0, zoneT: 0, flash: 0,
+          shield: 0, maxShield: 0, shieldT: 0, elite: false, dead: false, lastStacks: 0, blockTxtT: 0,
+          ai: { state: 'walk', t: 0, mark: 2, cleaveCd: 2, phase: 0, immune: false, armyT: 0, army: [], facing: Math.PI / 2 } };
+    G.enemies.push(e);
+    for (const off of [-60, 60]) {
+      const g = spawnEnemy({ type: 'graveguard' });
+      g.x = x + off; g.y = y + 70; g.hp = g.maxHp = hp * B.guardHpPct;
+    }
+    return e;
+  }
   if (item.type === 'boss') {
     const B = CONFIG.bosses[item.boss];
     const tier = B.tiers[G.wave] || B.tiers[Object.keys(B.tiers)[0]];
@@ -665,7 +763,7 @@ function sourceLabel(src) {
   return ({ bolt: 'Firebolt', ray: 'Scorching Ray', combust: 'Combust', burn: 'Burn', trail: 'Flame Step trail',
     crater: 'Molten Crater', ignite: 'Ignition Step', sprite: SAVE.sprite.name + ' (bolts)', spriteboom: SAVE.sprite.name + ' (mini-Combust)',
     aura: 'Heat Aura', meteor: 'Meteor', chain: 'Chain Combust', volatile: 'Volatile explosions',
-    raypool: 'Searing Point', chainball: 'Chain Explosion', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
+    raypool: 'Searing Point', chainball: 'Chain Explosion', censer: 'Blight-Censer runes', spur: 'Cinder-Spur slash', secondsun: 'Second Sun', ashcloak: 'Ash Cloak', comet: 'Comet' })[src] || src;
 }
 function fmtNum(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : Math.round(n) + ''; }
 function fmtTime(sec) { sec = Math.round(sec); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
@@ -691,6 +789,7 @@ const CONTINUOUS = new Set(['burn', 'trail', 'crater', 'aura', 'ray', 'raypool',
 function damageEnemy(e, dmg, src, from) {
   if (e.dead) return;
   if (e.kind === 'knight' && e.ai.state === 'retreat') return;
+  if (e.kind === 'deathknight' && e.ai.immune) { if ((e.blockTxtT || 0) <= 0) { addText(e.x, e.y - e.r - 6, 'IMMUNE', '#b48cff', 14); e.blockTxtT = 0.5; } return; }
   if (knightBlocks(e, from)) {
     dmg *= e.def.blockMult;
     if (e.blockTxtT <= 0) { addText(e.x, e.y - e.r - 6, 'BLOCK', '#c9c2b8', 14); e.blockTxtT = 0.35; }
@@ -700,10 +799,15 @@ function damageEnemy(e, dmg, src, from) {
     if (m.smolder && e.burn >= 8) dmg *= 1.15;
     if (G.momentumT > 0) dmg *= 1.3;
     if (m.molten && src === 'bolt') { if (e.shield > 0) dmg *= 2.5; else if (e.elite || e.type === 'boss') dmg *= 1.25; }
+    const RL = G.rel;
+    if (RL.shroud && e.mistT > 0) dmg *= 1 + RL.shroud.vuln / 100;
+    if (RL.greaves && G.dread > 0) dmg *= 1 + G.dread * RL.greaves.dmg / 100;
+    if (RL.gauntlets && e.shield > 0) dmg *= 1.3;
+    if (RL.runeblade && e.type === 'boss' && !CONTINUOUS.has(src) && G.runeT <= 0 && d2(e, G.p) < (140 + e.r) ** 2) { G.runeT = 2; healPlayer(RL.runeblade.heal); G.p.cdCombust -= 0.3; }
   }
   if (e.armor > 0 && src !== 'dev' && !(m.molten && src === 'bolt')) {
     const before = dmg;
-    const cut = CONTINUOUS.has(src) ? e.armor * CONFIG.armorContinuousTicks * G.lastDt : e.armor;
+    const cut = (CONTINUOUS.has(src) ? e.armor * CONFIG.armorContinuousTicks * G.lastDt : e.armor) * (G.rel.gauntlets ? 1 - G.rel.gauntlets.pierce / 100 : 1);
     dmg = Math.max(dmg * CONFIG.armorFloor, dmg - cut);
     if (dmg < before * 0.6) e.armorPing = 0.12;
   }
@@ -721,6 +825,9 @@ function damageEnemy(e, dmg, src, from) {
     e.flash = 0.08;
     addText(e.x, e.y - e.r - 4, Math.round(dmg), src === 'combust' ? '#ffcf5a' : '#ffe9d0', src === 'combust' ? 22 : 15);
   }
+  if (e.kind === 'deathknight' && e.ai.phase < e.def.phases.length && e.hp <= e.maxHp * e.def.phases[e.ai.phase]) {
+    e.hp = e.maxHp * e.def.phases[e.ai.phase]; e.ai.phase++; dkSummonArmy(e); return;
+  }
   if (e.kind === 'knight' && e.tier.retreatAt > 0 && e.hp <= e.maxHp * e.tier.retreatAt) {
     e.hp = e.maxHp * e.tier.retreatAt;
     knightRetreat(e);
@@ -736,7 +843,11 @@ function killEnemy(e, src) {
   burst(e.x, e.y, e.type === 'boss' ? 80 : 14, e.def.color === '#3b2f2c' ? '#ff8a3d' : e.def.color, e.type === 'boss' ? 300 : 160);
   const m = G.m, pl = G.p;
   G.leechKills++;
-  if (m.leech && G.leechKills % 5 === 0) pl.hp = Math.min(pl.maxHp, pl.hp + m.leech);
+  if (m.leech && G.leechKills % 5 === 0) healPlayer(m.leech, 'leech');
+  const RL = G.rel;
+  if (G.phyl && G.phyl.charges < G.phyl.max && ++G.phyl.kills >= G.phyl.per) { G.phyl.kills = 0; G.phyl.charges++; toast(`Phylactery charged (${G.phyl.charges}/${G.phyl.max})`, 1.8); }
+  if (RL.crown && d2(e, pl) < 130 * 130) G.bones = Math.min(RL.crown.max, G.bones + 1);
+  if (RL.runeblade && d2(e, pl) < 140 * 140) { healPlayer(RL.runeblade.heal); pl.cdCombust -= 0.3; }
   if (m.bloodfire && pl.hp < pl.maxHp * 0.5) pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.02);
   if (m.momentum && (e.elite || e.type === 'boss')) { G.momentumT = 6; toast('Momentum!', 1.2); }
   if (m.afterburner) pl.cdStep -= 0.3;
@@ -762,7 +873,27 @@ function killEnemy(e, src) {
     G.shake = 18;
     dropGilded(e.x, e.y, e.tier.gilded);
     toast(e.def.name + (e.kind === 'knight' ? ' is defeated. For now…' : ' falls!'), 3.5);
+    awardRelic(e.kind);
   }
+}
+
+function awardRelic(boss) {
+  const pool = RELICS.filter(r => r.boss === boss);
+  if (!pool.length) return;
+  const chance = SAVE.relicFirst[boss] ? SAVE.relicPity[boss] : 1;
+  if (Math.random() >= chance) { SAVE.relicPity[boss] = Math.min(1, SAVE.relicPity[boss] + CONFIG.relicPityStep); writeSave(); return; }
+  SAVE.relicFirst[boss] = true; SAVE.relicPity[boss] = CONFIG.relicPityStep;
+  const max = CONFIG.relicCopies[2];
+  const open = pool.filter(r => (SAVE.relics[r.id] || 0) < max);
+  if (!open.length) { SAVE.gilded += CONFIG.relicDupeGilded; G.gildedRun += CONFIG.relicDupeGilded; writeSave(); toast(`Relic duplicate → +${CONFIG.relicDupeGilded} ✦`, 3); return; }
+  const r = pickOne(open), before = relicLevel(r.id);
+  SAVE.relics[r.id] = (SAVE.relics[r.id] || 0) + 1;
+  const L = relicLevel(r.id);
+  if (!SAVE.equipped.includes(r.id) && SAVE.equipped.length < relicSlots()) SAVE.equipped.push(r.id);
+  writeSave();
+  G.relicsFound.push(`${r.name} (${L > before ? 'Lv ' + L : 'copy ' + SAVE.relics[r.id] + '/' + CONFIG.relicCopies[Math.min(2, L)]})`);
+  setTimeout(() => { if (G) toast(`✦ RELIC: ${r.name}${L > before ? ' · Level ' + L : ''}`, 4.5); }, 1500);
+  burst(G.p.x, G.p.y, 40, '#b48cff', 300);
 }
 
 function knightRetreat(e) {
@@ -774,6 +905,7 @@ function knightRetreat(e) {
   const M = CONFIG.arena.margin;
   a.rx = e.x < W / 2 ? M + 10 : W - M - 10; a.ry = M + 10;
   toast('"Not bad, mancer. We\'ll meet again." — The Ember Knight', 4);
+  awardRelic('knight');
   burst(e.x, e.y, 30, '#ff8a3d', 220);
 }
 
@@ -887,8 +1019,8 @@ function castCombust() {
   let tx = mouse.x, ty = mouse.y;
   if (SAVE.aimAssist) { const t = assistTarget(CONFIG.aimAssist.combustRadius, true); if (t) { tx = t.x; ty = t.y; } }
   const a = Math.atan2(ty - p.y, tx - p.x);
-  const range = Math.min(Math.hypot(tx - p.x, ty - p.y), C.maxRange);
   const m = G.m;
+  const range = Math.min(Math.hypot(tx - p.x, ty - p.y), C.maxRange * m.combustRange);
   if (m.shieldPct) G.shield = Math.min(p.maxHp * m.shieldPct * 2, G.shield + p.maxHp * m.shieldPct);
   if (m.supernova) { supernova(); return; }
   const angles = m.cluster ? [a - 0.25, a, a + 0.25] : [a];
@@ -908,6 +1040,7 @@ function supernova() {
     if (!e.dead && m.altBurn) addBurn(e, m.altBurn);
   }
   burst(G.p.x, G.p.y, 40, '#ffcf5a', 400);
+  if (G.rel.censer) G.runes.push({ x: G.p.x, y: G.p.y, t: 1.5, max: 1.5 });
   toast(n ? `SUPERNOVA · ${n} detonated` : 'Supernova: nothing was burning', 1.6);
 }
 
@@ -920,6 +1053,7 @@ function explode(x, y, opts) {
   G.blasts.push({ x, y, r: R, life: 0.35, max: 0.35 });
   G.shake = Math.max(G.shake, 7);
   burst(x, y, 26, '#ff8a3d', 260);
+  if (G.rel.censer && !opts.mini) G.runes.push({ x, y, t: 1.5, max: 1.5 });
   for (const e of G.enemies) {
     if (e.dead) continue;
     const rr = R + e.r;
@@ -984,12 +1118,20 @@ function densestSpot() {
   return best;
 }
 
-function hurtPlayer(dmg) {
-  const p = G.p;
+function hurtPlayer(dmg, src) {
+  const p = G.p, RL = G.rel;
   if (p.iframes > 0 || p.dashT > 0 || G.god || state !== 'playing') return;
+  const fromA = src ? Math.atan2(src.y - p.y, src.x - p.x) : null;
+  if (RL.pavise && src && src.isShot && mouse.left && G.paviseT <= 0 && Math.abs(angDiff(fromA, p.angle)) < RL.pavise.arc * Math.PI / 360) {
+    G.paviseT = 0.4; src.dead = true; addText(p.x, p.y - 24, 'BLOCKED', '#ffcf5a', 14); burst(src.x, src.y, 6, '#ffcf5a', 120); return;
+  }
   dmg *= G.m.dmgTaken;
+  if (RL.pavise && fromA !== null && Math.abs(angDiff(fromA, p.angle)) > 2.2) dmg *= 1.25;
+  if (RL.greaves && G.still) dmg *= 1.15;
   if (G.cauterT > 0) dmg *= 0.5;
+  while (G.bones > 0 && dmg > 0) { dmg = Math.max(0, dmg - 3); G.bones--; }
   if (G.shield > 0) { const a = Math.min(G.shield, dmg); G.shield -= a; dmg -= a; }
+  if (RL.shroud && src && src.def && !src.isShot && src.type !== 'boss') src.fearT = 1.5;
   p.hp -= dmg;
   if (G.m.cauterize && G.cauterCd <= 0 && p.hp > 0 && p.hp < p.maxHp * 0.3) { G.cauterT = 3; G.cauterCd = 30; toast('Cauterize!', 1.5); }
   if (G.m.ashCloak && G.ashT <= 0) { G.ashT = 3; smallBlast(p.x, p.y, 110, 30, 2, '#ffb347', 'ashcloak'); }
@@ -1000,6 +1142,14 @@ function hurtPlayer(dmg) {
   const w = G.wager;
   if (w && w.id === 'untouchable' && G.waveActive && !w.done) { w.done = true; w.won = false; toast('Untouchable broken: wager lost'); }
   if (p.hp <= 0) {
+    if (G.phyl && G.phyl.charges > 0) {
+      G.phyl.charges--;
+      p.hp = p.maxHp * 0.35; p.iframes = 2; G.shake = 16;
+      for (const e of G.enemies) { if (e.dead || e.type === 'boss') continue; const dd = Math.sqrt(d2(e, p)); if (dd < 220 && dd > 0.1) { e.x += (e.x - p.x) / dd * 120; e.y += (e.y - p.y) / dd * 120; } }
+      G.blasts.push({ x: p.x, y: p.y, r: 220, life: 0.5, max: 0.5 }); burst(p.x, p.y, 60, '#b48cff', 340);
+      toast(`PHYLACTERY SHATTERS: you rise again (${G.phyl.charges} left)`, 3);
+      return;
+    }
     if (G.m.phoenix) {
       G.m.phoenix = false;
       p.hp = p.maxHp * CONFIG.boons.phoenixHeal; p.iframes = 2;
@@ -1011,7 +1161,7 @@ function hurtPlayer(dmg) {
 }
 
 function shootAngle(from, a, speed, dmg, r) {
-  G.eshots.push({ x: from.x, y: from.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r: r || 6, dmg, life: 5, dead: false });
+  G.eshots.push({ x: from.x, y: from.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r: r || 6, dmg, life: 5, dead: false, isShot: true });
 }
 function shoot(from, tx, ty, speed, dmg, r) { shootAngle(from, Math.atan2(ty - from.y, tx - from.x), speed, dmg, r); }
 
@@ -1088,7 +1238,7 @@ function knightAI(e, dt) {
       turn(T.turn * 0.5);
       a.t -= dt;
       if (a.t <= 0) {
-        if (dist < e.r + p.r + 75 && Math.abs(angDiff(toP, a.facing)) < 1.2) hurtPlayer(e.dmg);
+        if (dist < e.r + p.r + 75 && Math.abs(angDiff(toP, a.facing)) < 1.2) hurtPlayer(e.dmg, e);
         G.slashes.push({ x: e.x, y: e.y, a: a.facing, life: 0.2, max: 0.2 });
         a.state = 'recover'; a.t = 0.6; a.slashCd = T.slashCd;
       }
@@ -1109,7 +1259,7 @@ function knightAI(e, dt) {
         if (a.dashesLeft > 0) { a.state = 'windDash'; a.t = 0.35; a.dx = dx / dist; a.dy = dy / dist; a.facing = toP; }
         else {
           if ((T.chainDash || 1) > 1) {   // chain finisher: slash at the end of the last dash
-            if (dist < e.r + p.r + 80 && Math.abs(angDiff(toP, a.facing)) < 1.3) hurtPlayer(e.dmg);
+            if (dist < e.r + p.r + 80 && Math.abs(angDiff(toP, a.facing)) < 1.3) hurtPlayer(e.dmg, e);
             G.slashes.push({ x: e.x, y: e.y, a: a.facing, life: 0.25, max: 0.25 });
           }
           a.state = 'recover'; a.t = 1.0; a.dashCd = T.dashCd;
@@ -1142,7 +1292,7 @@ function jumperAI(e, dt) {
     const k = 1 - Math.max(0, a.t) / D.leapTime;
     e.x = a.fx + (a.tx - a.fx) * k; e.y = a.fy + (a.ty - a.fy) * k;
     if (a.t <= 0) {
-      if (d2({ x: a.tx, y: a.ty }, p) < (D.landRadius + p.r) ** 2) hurtPlayer(e.dmg);
+      if (d2({ x: a.tx, y: a.ty }, p) < (D.landRadius + p.r) ** 2) hurtPlayer(e.dmg, e);
       burst(a.tx, a.ty, 12, '#c9e07a', 160);
       a.state = 'rest'; a.t = D.rest; a.cd = 2;
     }
@@ -1172,6 +1322,44 @@ function shieldbearerAI(e, dt) {
     if (a.t <= 0) { a.state = 'stunned'; a.t = D.stun; }
   } else if (a.state === 'stunned') {
     a.t -= dt; if (a.t <= 0) { a.state = 'advance'; a.cd = D.chargeCd; }
+  }
+}
+
+function dkSummonArmy(e) {
+  const a = e.ai, D = e.def;
+  a.immune = true; a.armyT = D.phaseTimeout; a.army = [];
+  for (const t of ['fodder', 'fodder', 'fodder', 'fodder', 'fodder', 'fodder', 'armored', 'armored', 'caster', 'caster', 'mender'])
+    a.army.push(spawnEnemy({ type: t }, e));
+  G.shake = 14; burst(e.x, e.y, 50, '#b48cff', 300);
+  toast('The Death Knight raises an army! Kill them to break his ward.', 3.5);
+}
+
+function deathKnightAI(e, dt) {
+  const p = G.p, a = e.ai, D = e.def;
+  e.blockTxtT = (e.blockTxtT || 0) - dt;
+  if (a.immune) {
+    a.armyT -= dt;
+    if (a.army.every(o => o.dead) || a.armyT <= 0) { a.immune = false; toast('The Death Knight is exposed!', 2.5); }
+    return;
+  }
+  const guards = G.enemies.some(o => !o.dead && o.type === 'graveguard');
+  const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy) || 1, toP = Math.atan2(dy, dx);
+  a.mark -= dt; a.cleaveCd -= dt;
+  if (a.state === 'walk') {
+    moveToward(e, p.x, p.y, e.spd * (guards ? 0.6 : 1), dt);
+    a.facing = toP;
+    if (dist < e.r + p.r + 60 && a.cleaveCd <= 0) { a.state = 'cleave'; a.t = 0.55; }
+  } else if (a.state === 'cleave') {
+    a.t -= dt;
+    if (a.t <= 0) {
+      if (dist < e.r + p.r + 85 && Math.abs(angDiff(toP, a.facing)) < 1.3) hurtPlayer(e.dmg, e);
+      G.slashes.push({ x: e.x, y: e.y, a: a.facing, life: 0.25, max: 0.25 });
+      a.state = 'walk'; a.cleaveCd = 2.2;
+    }
+  }
+  if (a.mark <= 0) {
+    a.mark = D.markEvery;
+    G.marks.push({ x: p.x, y: p.y, t: D.markDelay, max: D.markDelay, r: D.markRadius, dmg: D.markDamage * (1 + CONFIG.waves.dmgPerWave * (G.wave - 1)) });
   }
 }
 
@@ -1231,7 +1419,13 @@ function update(dt) {
   applyTouchAim();
 
   // --- timers ---
-  for (const k of ['cauterT', 'cauterCd', 'momentumT', 'ashT', 'echoT', 'postStepT', 'overheatT']) if (G[k] > 0) G[k] -= dt;
+  for (const k of ['cauterT', 'cauterCd', 'momentumT', 'ashT', 'echoT', 'postStepT', 'overheatT', 'paviseT', 'spurT', 'runeT']) if (G[k] > 0) G[k] -= dt;
+  if (G.rel.greaves) {
+    const mv = Math.hypot(ix, iy) > 0.2 && p.dashT <= 0;
+    G.still = !mv && p.dashT <= 0;
+    G.moveT = mv ? G.moveT + dt : 0;
+    G.dread = clamp(G.moveT / 2, 0, 1);
+  }
   if (m.rapid) { G.rapidT -= dt; if (G.rapidT <= 0) G.rapidStacks = Math.max(0, G.rapidStacks - 10 * dt); }
 
   const channeling = G.primary === 'ray' && mouse.left && !(G.overheatT > 0);
@@ -1245,11 +1439,13 @@ function update(dt) {
     if (!p.lastTrail || Math.hypot(p.x - p.lastTrail.x, p.y - p.lastTrail.y) > 12) {
       const z = { x: p.x, y: p.y, r: FS.trailRadius, life: FS.trailLife, max: FS.trailLife, dps: FS.trailDps, src: 'trail' };
       G.zones.push(z); p.lastTrail = z;
+      if (G.rel.shroud) G.mists.push({ x: p.x, y: p.y, r: 30, life: 2.5, max: 2.5 });
     }
     if (p.dashT <= 0) {
       const ex = clamp(p.x, M + p.r, W - M - p.r), ey = clamp(p.y, M + p.r, H - M - p.r);
       if (m.ignite) igniteBlast(ex, ey);
       if (m.postStep) G.postStepT = 1.5;
+      if (G.spurSlash) { G.spurSlash = false; smallBlast(ex, ey, 95, G.rel.spur.dmg, 2, '#ffcf5a', 'spur'); G.slashes.push({ x: ex, y: ey, a: Math.atan2(p.dvy, p.dvx), life: 0.25, max: 0.25 }); }
       if (m.comet) {
         G.shake = Math.max(G.shake, 10);
         smallBlast(ex, ey, 100, 40, 2, '#ffcf5a', 'comet');
@@ -1257,7 +1453,7 @@ function update(dt) {
       }
     }
   } else {
-    const sp = P.speed * m.speed * (channeling ? CONFIG.ray.moveMult : 1) * (G.postStepT > 0 ? 1.3 : 1);
+    const sp = P.speed * m.speed * (channeling ? CONFIG.ray.moveMult : 1) * (G.postStepT > 0 ? 1.3 : 1) * (G.rel.greaves ? 1 + G.dread * G.rel.greaves.spd / 100 : 1);
     p.x += ix * sp * dt; p.y += iy * sp * dt;
   }
   p.x = clamp(p.x, M + p.r, W - M - p.r);
@@ -1294,13 +1490,19 @@ function update(dt) {
   if (pressed.step) {
     pressed.step = false;
     if (silenced) toast('Silenced!');
-    else if (p.stepCharges > 0 && p.dashT <= 0) {
+    else if ((p.stepCharges > 0 || (G.rel.spur && G.spurT > 0)) && p.dashT <= 0) {
+      const freeSpur = G.rel.spur && G.spurT > 0;
       let dx = ix, dy = iy;
       if (il < 0.2) { dx = Math.cos(p.angle); dy = Math.sin(p.angle); } else { dx = ix / il; dy = iy / il; }
       const s = FS.distance * m.stepDist / FS.duration;
       p.dvx = dx * s; p.dvy = dy * s; p.dashT = FS.duration; p.lastTrail = null; G.phaseHit = new Set();
-      if (p.stepCharges === m.stepMax) p.cdStep = FS.cooldown * m.cd * m.stepCdMult;
-      p.stepCharges--;
+      if (freeSpur) { G.spurT = 0; G.spurSlash = true; }
+      else {
+        if (p.stepCharges === m.stepMax) p.cdStep = FS.cooldown * m.cd * m.stepCdMult;
+        p.stepCharges--;
+        if (G.rel.spur) G.spurT = 1.5;
+      }
+      G.moveT = 0; G.dread = 0;
       burst(p.x, p.y, 10, '#ffb347', 140);
     }
   }
@@ -1470,7 +1672,10 @@ function update(dt) {
       if (e.shieldT <= 0) e.shield = Math.min(e.maxShield, e.shield + e.shieldRate * dt);
     }
 
-    if (e.type === 'caster') {
+    if (e.mistT > 0) e.mistT -= dt;
+    if (e.fearT > 0 && e.type !== 'boss') {
+      e.fearT -= dt; moveToward(e, p.x, p.y, -e.spd * 0.9, dt);
+    } else if (e.type === 'caster') {
       const dist = Math.sqrt(d2(e, p)), rng = e.def.range;
       if (dist > rng) moveToward(e, p.x, p.y, e.spd, dt);
       else if (dist < rng * 0.65) moveToward(e, p.x, p.y, -e.spd, dt);
@@ -1507,11 +1712,12 @@ function update(dt) {
       }
     } else if (e.kind === 'colossus') colossusAI(e, dt);
     else if (e.kind === 'knight') { knightAI(e, dt); if (e.dead) continue; }
+    else if (e.kind === 'deathknight') deathKnightAI(e, dt);
     else moveToward(e, p.x, p.y, e.spd, dt);
 
     const contact = (e.kind !== 'knight' || e.ai.state === 'dash') && !(e.type === 'jumper' && e.ai.state === 'leap');
     const rr = e.r + p.r;
-    if (contact && d2(e, p) < rr * rr) hurtPlayer(e.dmg);
+    if (contact && d2(e, p) < rr * rr) hurtPlayer(e.dmg, e);
   }
 
   // separation
@@ -1536,11 +1742,36 @@ function update(dt) {
   for (const s of G.eshots) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     if (s.life <= 0 || s.x < M || s.x > W - M || s.y < M || s.y > H - M) { s.dead = true; continue; }
-    if (d2(s, p) < (s.r + p.r) ** 2) { s.dead = true; hurtPlayer(s.dmg); }
+    if (d2(s, p) < (s.r + p.r) ** 2) { s.dead = true; hurtPlayer(s.dmg, s); }
   }
   G.eshots = G.eshots.filter(s => !s.dead);
-  for (const h of G.hazards) { h.life -= dt; if (d2(h, p) < (h.r + p.r) ** 2) hurtPlayer(10); }
+  for (const h of G.hazards) { h.life -= dt; if (d2(h, p) < (h.r + p.r) ** 2) hurtPlayer(10, h); }
   G.hazards = G.hazards.filter(h => h.life > 0);
+
+  // --- relic and Death Knight effects ---
+  for (const mi of G.mists) {
+    mi.life -= dt;
+    for (const e of G.enemies) if (!e.dead && e.type !== 'boss' && d2(mi, e) < (mi.r + e.r) ** 2) { e.mistT = 0.3; e.fearT = Math.max(e.fearT || 0, 1); }
+  }
+  G.mists = G.mists.filter(mi => mi.life > 0);
+  for (const ru of G.runes) {
+    ru.t -= dt;
+    if (ru.t <= 0) {
+      ru.done = true;
+      smallBlast(ru.x, ru.y, 90, G.rel.censer ? G.rel.censer.dmg : 40, 1, '#9b59d6', 'censer');
+      for (const e of G.enemies) { if (e.dead || e.type === 'boss') continue; const dd = Math.sqrt(d2(e, ru)); if (dd < 100 && dd > 0.1) { e.x += (e.x - ru.x) / dd * 50; e.y += (e.y - ru.y) / dd * 50; } }
+    }
+  }
+  G.runes = G.runes.filter(ru => !ru.done);
+  for (const mk of G.marks) {
+    mk.t -= dt;
+    if (mk.t <= 0) {
+      mk.done = true;
+      G.blasts.push({ x: mk.x, y: mk.y, r: mk.r, life: 0.35, max: 0.35 }); burst(mk.x, mk.y, 18, '#b48cff', 220);
+      if (d2(mk, p) < (mk.r + p.r) ** 2) hurtPlayer(mk.dmg, mk);
+    }
+  }
+  G.marks = G.marks.filter(mk => !mk.done);
 
   // --- volatile fuses ---
   for (const f of G.fuses) {
@@ -1665,6 +1896,16 @@ function drawWorld() {
     const a = Math.min(1, h.life / h.max * 1.4);
     circle(h.x, h.y, h.r, `rgba(180,30,30,${0.45 * a})`, `rgba(255,80,60,${0.6 * a})`, 1.5);
   }
+  for (const mi of G.mists) circle(mi.x, mi.y, mi.r, `rgba(120,80,170,${0.3 * mi.life / mi.max})`);
+  for (const ru of G.runes) {
+    const f = 1 - ru.t / ru.max;
+    circle(ru.x, ru.y, 90 * (0.3 + 0.7 * f), `rgba(155,89,214,${0.08 + 0.1 * f})`, 'rgba(190,140,255,0.8)', 2);
+  }
+  for (const mk of G.marks) {
+    const f = 1 - mk.t / mk.max;
+    circle(mk.x, mk.y, mk.r, `rgba(150,60,200,${0.1 + 0.2 * f})`, `rgba(200,120,255,${0.5 + 0.5 * Math.sin(G.time * 30)})`, 2);
+    circle(mk.x, mk.y, mk.r * f, 'rgba(180,100,255,0.25)');
+  }
   // gilded
   for (const d of G.drops) {
     const bob = Math.sin(G.time * 6 + d.x) * 3;
@@ -1677,6 +1918,17 @@ function drawWorld() {
   // enemies
   for (const e of G.enemies) {
     if (e.kind === 'knight') { drawKnight(e); continue; }
+    if (e.kind === 'deathknight') {
+      const a = e.ai;
+      if (a.state === 'cleave') { ctx.fillStyle = `rgba(160,60,220,${0.15 + 0.15 * Math.sin(G.time * 30)})`; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.arc(e.x, e.y, e.r + 85, a.facing - 1.3, a.facing + 1.3); ctx.closePath(); ctx.fill(); }
+      circle(e.x, e.y + 4, e.r, 'rgba(0,0,0,0.4)');
+      circle(e.x, e.y, e.r, e.flash > 0 ? '#fff' : e.def.color, '#b48cff', 3);
+      ctx.fillStyle = '#1a1020'; ctx.beginPath(); ctx.moveTo(e.x - 18, e.y - 4); ctx.lineTo(e.x, e.y - e.r - 10); ctx.lineTo(e.x + 18, e.y - 4); ctx.fill();
+      circle(e.x - 9, e.y - 4, 3, '#d9a8ff'); circle(e.x + 9, e.y - 4, 3, '#d9a8ff');
+      if (a.immune) circle(e.x, e.y, e.r + 14 + Math.sin(G.time * 8) * 3, 'rgba(150,90,220,0.15)', 'rgba(200,150,255,0.8)', 3);
+      if (e.burn > 0) { ctx.fillStyle = '#ffb347'; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center'; ctx.fillText(e.burn, e.x, e.y + e.r + 14); }
+      continue;
+    }
     if (e.kind === 'colossus' && e.ai.state === 'tele') {
       ctx.save(); ctx.globalAlpha = 0.25 + 0.25 * Math.sin(G.time * 30);
       ctx.strokeStyle = '#ff3030'; ctx.lineWidth = e.r * 2; ctx.lineCap = 'round';
@@ -1796,6 +2048,10 @@ function drawWorld() {
     ctx.fillRect(bx, by, 48 * (G.overheatT > 0 ? 1 : G.heat / 100), 5);
   }
   if (G.shield > 0) circle(G.p.x, G.p.y, G.p.r + 6, null, 'rgba(150,210,255,0.6)', 2);
+  if (G.bones > 0) for (let i = 0; i < G.bones; i++) { const a = G.time * 2 + i / G.bones * Math.PI * 2; circle(G.p.x + Math.cos(a) * 26, G.p.y + Math.sin(a) * 26, 3, '#e8e2d0', '#8a8070', 1); }
+  if (G.rel.pavise && mouse.left) { ctx.strokeStyle = G.paviseT > 0 ? 'rgba(255,207,90,0.35)' : '#ffcf5a'; ctx.lineWidth = 4; const h = G.rel.pavise.arc * Math.PI / 360;
+    ctx.beginPath(); ctx.arc(G.p.x, G.p.y, G.p.r + 12, G.p.angle - h, G.p.angle + h); ctx.stroke(); }
+  if (G.rel.greaves && G.dread > 0) circle(G.p.x, G.p.y, G.p.r + 3, null, `rgba(180,100,255,${0.3 + 0.6 * G.dread})`, 2);
   // bolts
   for (const b of G.bolts) {
     ctx.strokeStyle = 'rgba(255,140,50,0.5)'; ctx.lineWidth = 4;
@@ -1860,6 +2116,10 @@ function drawHUD() {
   if (G.momentumT > 0) { ctx.fillStyle = '#ff8a3d'; ctx.fillText(`Momentum ${G.momentumT.toFixed(1)}s`, 46, sy); sy += 16; }
   if (G.cauterT > 0) { ctx.fillStyle = '#7fe08a'; ctx.fillText(`Cauterized ${G.cauterT.toFixed(1)}s`, 46, sy); sy += 16; }
   if (G.echoT > 0) { ctx.fillStyle = '#ff5a3d'; ctx.fillText(`Echo ready ${G.echoT.toFixed(1)}s`, 46, sy); sy += 16; }
+  if (G.phyl) { ctx.fillStyle = '#b48cff'; ctx.fillText(`Phylactery ${G.phyl.charges}/${G.phyl.max}  (${G.phyl.kills}/${G.phyl.per})`, 46, sy); sy += 16; }
+  if (G.rel.crown) { ctx.fillStyle = '#e8e2d0'; ctx.fillText(`Bone Ward ${G.bones}/${G.rel.crown.max}`, 46, sy); sy += 16; }
+  if (G.rel.greaves) { ctx.fillStyle = '#b48cff'; ctx.fillText(`Dread ${Math.round(G.dread * 100)}%`, 46, sy); sy += 16; }
+  if (G.rel.spur && G.spurT > 0) { ctx.fillStyle = '#ffcf5a'; ctx.fillText(`Spur recast ${G.spurT.toFixed(1)}s`, 46, sy); sy += 16; }
   // currencies
   ctx.textAlign = 'right'; ctx.font = 'bold 24px Georgia'; ctx.fillStyle = '#ffd36b';
   ctx.fillText(`◆ ${G.clout}`, W - 46, 66);
@@ -1894,11 +2154,12 @@ function drawHUD() {
     const low = boss.kind === 'colossus' && boss.hp < boss.maxHp * 0.5;
     ctx.fillStyle = low ? '#ff3b2f' : '#c0392b';
     ctx.fillRect(bx, by, bw * Math.max(0, boss.hp / boss.maxHp), 14);
+    if (boss.kind === 'deathknight') { ctx.fillStyle = '#d9a8ff'; for (const ph of boss.def.phases) ctx.fillRect(bx + bw * ph - 1, by - 2, 2, 18); }
     if (boss.kind === 'knight' && boss.tier.retreatAt > 0) {
       ctx.fillStyle = '#ffe066'; ctx.fillRect(bx + bw * boss.tier.retreatAt - 1, by - 2, 2, 18);
     }
     ctx.font = 'bold 14px Georgia'; ctx.fillStyle = '#ffe2b8';
-    ctx.fillText(boss.def.name + (low ? ' (ENRAGED)' : '') + (boss.kind === 'knight' ? '  ·  hit him from behind or after he swings' : ''), W / 2, by + 32);
+    ctx.fillText(boss.def.name + (low ? ' (ENRAGED)' : '') + (boss.kind === 'knight' ? '  ·  hit him from behind or after he swings' : '') + (boss.kind === 'deathknight' ? (boss.ai.immune ? '  ·  IMMUNE: kill the army' : '  ·  dodge the purple marks') : ''), W / 2, by + 32);
   }
   // ability bar
   const silenced = G.wager && G.wager.id === 'silence' && G.waveActive;
@@ -2006,7 +2267,7 @@ function beginResume() { hideOverlay(); state = 'resuming'; G.resumeT = 1.8; mou
 const TIERS = { common: 'Common', rare: 'Rare', epic: 'Epic' };
 function tierOdds(w) { for (const t of TIER_ODDS) if (w <= t[0]) return { common: t[1], rare: t[2], epic: t[3] }; return { common: 0.4, rare: 0.4, epic: 0.2 }; }
 function equipped(spell) { return !spell || spell === G.primary || spell === G.alt; }
-function availUpgrades() { return UPGRADES.filter(u => (G.taken[u.id] || 0) < u.max && equipped(u.spell)); }
+function availUpgrades() { return UPGRADES.filter(u => (G.taken[u.id] || 0) < u.max && equipped(u.spell) && !(u.id === 'twinstep' && G.rel.spur)); }
 function availMutations(fromBoss) { return MUTATIONS.filter(mu => !G.mutated[mu.spell] && equipped(mu.spell) && (fromBoss || !mu.boss)); }
 function pickOne(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function mutCard(mu) { return Object.assign({ kind: 'mutation' }, mu); }
@@ -2130,6 +2391,7 @@ function showShop(onDone) {
   const p = G.p;
   const wares = SHOP.map(it => {
     const price = shopPrice(it);
+    if (it.id === 'heal' && G.noHealDL) return `<div class="card" style="opacity:.5"><span class="tag">Ware</span><h3>${it.name}</h3><p>Your Runeblade Hilt refuses it.</p></div>`;
     return `<div class="card"><span class="tag">Ware</span><h3>${it.name}</h3><p>${it.desc}</p>
       <button class="btn buy" data-id="${it.id}" ${G.clout < price ? 'disabled' : ''}>Buy · ${price} ◆</button></div>`;
   }).join('');
@@ -2240,6 +2502,7 @@ function gameOver(kind) {
       Gilded earned: <b class="gild">✦ ${G.gildedRun}</b> &nbsp;(banked: ✦ ${SAVE.gilded})<br>Time: <b>${mins}:${secs}</b></div>
       <div class="hint">Build: ${build}</div>
       ${masteryNames ? `<div class="hint" style="color:#ffcf8a">Masteries: ${masteryNames}</div>` : ''}
+      ${G.relicsFound.length ? `<div class="hint" style="color:#d9a8ff">Relics found: ${G.relicsFound.join(', ')}</div>` : ''}
       ${G.mutList.length ? `<div class="hint" style="color:#ffe066">Mutations: ${G.mutList.join(', ')}</div>` : ''}
       ${boonNames ? `<div class="hint" style="color:#ffe066">Boons: ${boonNames}</div>` : ''}
       ${splitLine ? `<div class="hint">Splits: ${splitLine}${G.devUsed ? ' (dev keys used: records not saved)' : ''}</div>` : ''}
@@ -2260,7 +2523,7 @@ function showTitle() {
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.7</div>
+      <div class="sub">Pyromancer · Playtest v0.8</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>
@@ -2662,7 +2925,7 @@ function showVendor(tab) {
 }
 
 function showAltar() {
-  towerMenu(`<div class="panel" style="max-width:700px">
+  towerMenu(`<div class="panel" style="max-width:900px">
     <h2>The Mancer Altar</h2>
     <div class="cards">
       <div class="card pyro" style="border-color:#ff8a3d"><span class="tag">Selected</span><h3>Pyromancer</h3>
@@ -2673,7 +2936,22 @@ function showAltar() {
     <h4>Loadout</h4>
     <div class="sub">Primary: ${SAVE.loadout.primary === 'ray' ? 'Scorching Ray' : 'Firebolt'} · Power: Combust · Movement: Flame Step</div>
     <div class="hint">Swap your primary at the Grimoire Stand. Power and movement alternatives, and equipment, come later.</div>
+    <h4>Relics <span>(${SAVE.equipped.length}/${relicSlots()} slots · buy more at the Gilded Vendor)</span></h4>
+    ${RELICS.some(r => SAVE.relics[r.id] > 0) ? `<div class="cards">${RELICS.filter(r => SAVE.relics[r.id] > 0).map(r => {
+      const L = relicLevel(r.id), on = SAVE.equipped.includes(r.id), c = SAVE.relics[r.id], next = CONFIG.relicCopies[L] || null;
+      return `<div class="card ${on ? 't-epic' : ''}" style="width:270px"><span class="tag">${({ colossus: 'Bone Colossus', knight: 'Ember Knight', deathknight: 'Death Knight' })[r.boss]} · Level ${L}</span>
+        <h3>${r.name}</h3><p>${r.effect(L, relicVals(r, L))}</p><p style="color:#e89a8a">Drawback: ${r.drawback}</p>
+        <small>${next ? `Copies ${c}/${next} to level ${L + 1}` : 'Max level'}</small>
+        <div style="margin-top:6px"><button class="btn small ${on ? 'alt' : ''} relic-eq" data-id="${r.id}" ${!on && SAVE.equipped.length >= relicSlots() ? 'disabled' : ''}>${on ? 'Unequip' : 'Equip'}</button></div></div>`;
+    }).join('')}</div>` : '<div class="hint" style="margin-top:0">No relics yet. Bosses drop them: your first kill of each boss is guaranteed.</div>'}
     <div><button class="btn big alt" id="close">Close (Esc)</button></div></div>`);
+  overlayEl.querySelectorAll('.relic-eq').forEach(b => {
+    b.onclick = () => {
+      const id = b.dataset.id, i = SAVE.equipped.indexOf(id);
+      if (i >= 0) SAVE.equipped.splice(i, 1); else if (SAVE.equipped.length < relicSlots()) SAVE.equipped.push(id);
+      writeSave(); showAltar();
+    };
+  });
   document.getElementById('close').onclick = closeTowerMenu;
 }
 
