@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12: Sound and test profiles
+- Sound effects, all synthesized by the game (no audio files): spells, hits, crits, kills, Combust and blasts, Flame Step, getting hurt, Gilded pickups, relic drops, boss arrivals and deaths, wave clears, ultimates, menu clicks and game over.
+- Volume button on the title screen and pause menu (Off, 30%, 60%, 100%). M mutes during a run. Every sound's loudness is tunable under `CONFIG.sound` (and in the Dev screen).
+- Dev screen test profiles: Fresh player, Mid (wave 30, half perks, two relics) and Maxed out (everything unlocked and levelled). Your real save is copied aside first and comes back with "Restore my save". The title screen shows when a test profile is active.
+
 ## v0.11.1: Dev screen in the Tower
 - The Ledger now has an "Open the Dev screen" button, so you can tune between runs without going back to the title.
 - Run history shows Whip for Flame Whip runs.
