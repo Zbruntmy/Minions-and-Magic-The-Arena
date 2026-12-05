@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>M&amp;M Arena — Playtest v0.11</title>
+<title>M&amp;M Arena — Playtest v0.11.1</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden;
     font-family: Georgia, 'Times New Roman', serif; color: #f3e6d0; user-select: none; }
@@ -81,7 +81,7 @@
 'use strict';
 
 /* =====================================================================
-   M&M ARENA — Playtest v0.11
+   M&M ARENA — Playtest v0.11.1
    ---------------------------------------------------------------------
    BALANCE KNOBS: everything you'd want to tune lives in CONFIG below,
    plus the UPGRADES / SHOP / WAGERS lists right after it.
@@ -3092,7 +3092,7 @@ function showTitle() {
   const render = () => {
     showOverlay(`<div class="panel" style="max-width:640px">
       <h1>M&amp;M ARENA</h1>
-      <div class="sub">Pyromancer · Playtest v0.11</div>
+      <div class="sub">Pyromancer · Playtest v0.11.1</div>
       <div class="stats" style="font-size:16px">Banked Gilded: <b class="gild">✦ ${SAVE.gilded}</b> &nbsp;·&nbsp; Best wave: <b>${SAVE.bestWave}</b></div>
       <div class="controls">
         <b>WASD</b><span>Move</span>
@@ -3612,7 +3612,7 @@ function showLedger(note) {
         <tbody>${SAVE.history.map(h => `<tr style="border-top:1px solid #3a2a1e">
           <td style="padding:5px 6px;color:${h.r === 'dead' ? '#d9534f' : h.r === 'cleared' ? '#ffd36b' : '#ffcf8a'}">${({ dead: 'Fell', banked: 'Returned', cleared: 'Cleared' })[h.r]}</td>
           <td>${h.w}</td><td>${fmtTime(h.s)}</td><td>${h.k}</td><td class="gild">${h.g}</td>
-          <td>${h.p === 'ray' ? 'Ray' : 'Bolt'}</td><td>${esc(h.top)}</td></tr>`).join('')}</tbody></table></div>`
+          <td>${({ ray: 'Ray', whip: 'Whip' })[h.p] || 'Bolt'}</td><td>${esc(h.top)}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="hint" style="margin-top:0">No runs recorded yet. Go make some history.</div>'}
     <h4>Carry your progress</h4>
     <div class="hint" style="margin-top:0">Progress lives in this browser only. Copy this code, then paste it into the Ledger on your other computer.</div>
@@ -3622,7 +3622,10 @@ function showLedger(note) {
     <textarea id="incode" placeholder="Paste a code starting with MMA1:" style="width:100%;height:60px;font:12px monospace;background:#2d221a;color:#ffe2b8;border:2px solid #6b4a2b;border-radius:8px;padding:8px;box-sizing:border-box"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn" id="load">Load (replaces progress here)</button></div>
     ${note ? `<div class="sub" style="margin-top:10px">${esc(note)}</div>` : ''}
+    <h4>Tinkering</h4>
+    <div class="row"><button class="btn alt" id="ldev">Open the Dev screen${Object.keys(DEV.current).length ? ' (' + Object.keys(DEV.current).length + ' changes)' : ''}</button></div>
     <div><button class="btn big alt" id="close">Close (Esc)</button></div></div>`);
+  document.getElementById('ldev').onclick = () => showDevScreen(() => showLedger());
   ['code', 'incode'].forEach(id => document.getElementById(id).addEventListener('keydown', (e) => e.stopPropagation()));
   document.getElementById('copy').onclick = () => {
     const ta = document.getElementById('code');

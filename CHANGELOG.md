@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.1: Dev screen in the Tower
+- The Ledger now has an "Open the Dev screen" button, so you can tune between runs without going back to the title.
+- Run history shows Whip for Flame Whip runs.
+
 ## v0.11: Phoenix Rebirth
 - Third ultimate, Phoenix Rebirth. Soar for 1.5s (untouchable, a landing circle follows your cursor), then dive. The blast detonates every Burn stack it hits like Combust and heals you per enemy caught.
   - Lv1: 180 blast, 2 HP per enemy. Lv2: 220 blast, leaves a ring of fire, 3 HP. Lv3: 260 blast, survivors are re-ignited with 4 Burn, 4 HP.
